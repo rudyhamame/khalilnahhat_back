@@ -11,11 +11,12 @@ async function boot(clock){
   const app=express();app.use(express.json());
   let row={...meeting,clientJoinedAt:null,attendanceTrackingStartedAt:new Date(start.getTime()-3600000)};
   const Model={findById:async()=>row?{...row}:null,find:async()=>row?[{...row}]:[],updateOne:async(query,update)=>{if(!row||row.status!=='booked'||row.clientJoinedAt||String(row.bookedBy)!==String(query.bookedBy))return {matchedCount:0};Object.assign(row,update.$set);return {matchedCount:1};},findOneAndDelete:async query=>{assert.equal(query.status,'booked');assert.equal(query.mode,'online');assert.deepEqual(query.clientJoinedAt,{$type:'date'});if(!row||!row.clientJoinedAt)return null;const previous=row;row=null;return previous;}};
-  registerMeetingRoom(app,{requireAuth:(req,_res,next)=>{req.authUser=users[req.get('x-user')];next();},Meeting:Model,now:()=>clock.t});
+  registerMeetingRoom(app,{requireAuth:(req,_res,next)=>{req.authUser=users[req.get('x-user')];next();},Meeting:Model,Booking:{findOne:async query=>query.externalId==='ECHO-ROOM'&&(!query.userId||String(query.userId)===String(clientId))?{externalId:'ECHO-ROOM',customerName:'Ana Client'}:null},now:()=>clock.t});
   const server=await new Promise(r=>{const s=app.listen(0,()=>r(s));});const base=`http://127.0.0.1:${server.address().port}/api/meetings/${id}/room`;
   const incoming=async who=>fetch(`http://127.0.0.1:${server.address().port}/api/meetings/room/incoming`,{headers:{'x-user':who}});
   const call=(who,path,body)=>fetch(base+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','x-user':who},body:body?JSON.stringify(body):undefined});
-  return {call,incoming,meeting:()=>row,end:who=>fetch(`http://127.0.0.1:${server.address().port}/api/meetings/${id}/end`,{method:'POST',headers:{'x-user':who}}),close:()=>server.close()};
+  const bookingCall=(who,path='',body)=>fetch(`http://127.0.0.1:${server.address().port}/api/bookings/ECHO-ROOM/room${path}`,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','x-user':who},body:body?JSON.stringify(body):undefined});
+  return {call,bookingCall,incoming,meeting:()=>row,end:who=>fetch(`http://127.0.0.1:${server.address().port}/api/meetings/${id}/end`,{method:'POST',headers:{'x-user':who}}),close:()=>server.close()};
 }
 test('only the booked client and an admin may enter, and the client only near the meeting time',async()=>{
   const clock={t:start.getTime()-5*60000},app=await boot(clock);
@@ -83,5 +84,28 @@ test('only the host can end an attended meeting; ending deletes it without reope
   await app.call('guest','');assert.ok(app.meeting().clientJoinedAt);
   assert.equal((await app.end('host')).status,200);assert.equal(app.meeting(),null);
   assert.equal((await app.call('guest','/poll')).status,404);assert.equal((await app.call('host','')).status,404);
+ }finally{app.close();}
+});
+
+ test('booking rooms allow the booking owner and admin to chat and call without a meeting slot',async()=>{
+ const app=await boot({t:start.getTime()-7*24*3600000});
+ try{
+  for(const path of ['', '/poll', '/message', '/signal'])assert.equal((await app.bookingCall('stranger',path,path==='/message'?{text:'Private?'}:path==='/signal'?{type:'offer'}:undefined)).status,404);
+  const guest=await(await app.bookingCall('guest')).json();assert.equal(guest.bookingId,'ECHO-ROOM');assert.equal(guest.role,'guest');assert.ok(guest.iceServers.length);
+  assert.equal((await(await app.bookingCall('host')).json()).role,'host');
+  assert.equal(app.meeting().clientJoinedAt,null);
+  await app.bookingCall('host','/poll');assert.equal((await(await app.bookingCall('guest','/poll')).json()).peerOnline,true);
+  assert.equal((await app.bookingCall('guest','/message',{text:'Can we discuss my booking?'})).status,201);
+  const hostPoll=await(await app.bookingCall('host','/poll')).json();assert.equal(hostPoll.messages[0].text,'Can we discuss my booking?');
+  const after=hostPoll.messages[0].seq;assert.deepEqual((await(await app.bookingCall('host',`/poll?message=${after}`)).json()).messages,[]);
+  await app.bookingCall('host','/message',{text:'Yes, let’s talk.'});
+  await app.bookingCall('guest','/signal',{type:'offer',data:{sdp:'booking-offer',kind:'video'}});
+  const offer=await(await app.bookingCall('host','/poll')).json();assert.equal(offer.signals[0].data.sdp,'booking-offer');
+  await app.bookingCall('host','/signal',{type:'answer',data:{sdp:'booking-answer'}});
+  const answer=await(await app.bookingCall('guest','/poll')).json();assert.equal(answer.signals[0].data.sdp,'booking-answer');assert.equal(answer.messages.at(-1).from,'host');
+  assert.equal((await app.bookingCall('guest','/message',{text:' '})).status,400);
+  assert.equal((await app.bookingCall('guest','/signal',{type:'invalid'})).status,400);
+  assert.equal((await app.call('host','/poll')).status,200);
+  assert.ok(!(await(await app.call('host','/poll')).json()).messages.some(item=>item.text==='Can we discuss my booking?'));
  }finally{app.close();}
 });

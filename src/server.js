@@ -1625,7 +1625,7 @@ require('./equipment-3d').registerEquipment3D(app,{requireAdmin});
 registerPlanning(app, { requireAuth, serialize: serializeServiceRequest });
 require('./simulation-drafts').registerSimulationDrafts(app,{requireAuth});
 registerMeetings(app, { requireAuth, requireAdmin });
-registerMeetingRoom(app, { requireAuth, Meeting: MeetingModel });
+registerMeetingRoom(app, { requireAuth, Meeting: MeetingModel, Booking: ServiceRequest });
 registerAccount(app, { requireAuth, getFrontendUrl });
 registerContent(app, requireAdmin);
 require('./seasonal-theme').registerSeasonalTheme(app, { requireAdmin });

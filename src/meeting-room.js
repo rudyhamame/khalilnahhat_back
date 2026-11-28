@@ -20,9 +20,16 @@ const iceServers = (env = process.env) => {
   return servers;
 };
 
-function registerMeetingRoom(app, { requireAuth, Meeting, env = process.env, now = Date.now }) {
+function registerMeetingRoom(app, { requireAuth, Meeting, Booking, env = process.env, now = Date.now }) {
+  const roomKey=req=>req.path.startsWith('/api/bookings/')?`booking:${req.params.id}`:req.params.id;
+  const routes=suffix=>[`/api/meetings/:id/room${suffix}`,`/api/bookings/:id/room${suffix}`];
   // Only the client who booked an online meeting, or an admin, may enter; clients from 30 minutes before the start until an hour after the end.
   async function access(req, res,recordJoin=false) {
+    if(req.path.startsWith('/api/bookings/')){
+      const booking=Booking&&await Booking.findOne({externalId:req.params.id,...(!req.authUser.isAdmin?{userId:req.authUser._id}:{})});
+      if(!booking){res.status(404).json({message:'Booking not found.'});return null;}
+      return {role:req.authUser.isAdmin?'host':'guest',name:req.authUser.isAdmin?'Khalil':req.authUser.firstName||booking.customerName||'Client',bookingId:booking.externalId,meeting:{id:booking.externalId,bookedByName:booking.customerName,topic:booking.requestNumber||booking.externalId}};
+    }
     if (!mongoose.isValidObjectId(req.params.id)) { res.status(404).json({ message: 'Meeting not found.' }); return null; }
     let meeting = await Meeting.findById(req.params.id);
     const user = req.authUser, admin = Boolean(user.isAdmin);
@@ -53,9 +60,9 @@ function registerMeetingRoom(app, { requireAuth, Meeting, env = process.env, now
       return ringing?.from==='guest'&&now()-ringing.at<60000?[{meetingId:m.id,clientName:m.bookedByName,kind:ringing.kind,at:new Date(ringing.at).toISOString()}]:[];
     }) });
   });
-  app.get('/api/meetings/:id/room', requireAuth, async (req, res) => {
+  app.get(routes(''), requireAuth, async (req, res) => {
     const ctx = await access(req, res,true); if (!ctx) return;
-    res.set('Cache-Control', 'no-store').json({ role: ctx.role, name: ctx.name, meeting: { id: ctx.meeting.id, start: ctx.meeting.start, durationMin: ctx.meeting.durationMin, topic: ctx.meeting.topic, clientName: ctx.meeting.bookedByName,clientJoinedAt:ctx.meeting.clientJoinedAt||null }, iceServers: iceServers(env) });
+    res.set('Cache-Control', 'no-store').json({ bookingId:ctx.bookingId||null, role: ctx.role, name: ctx.name, meeting: { id: ctx.meeting.id, start: ctx.meeting.start, durationMin: ctx.meeting.durationMin, topic: ctx.meeting.topic, clientName: ctx.meeting.bookedByName,clientJoinedAt:ctx.meeting.clientJoinedAt||null }, iceServers: iceServers(env) });
   });
   app.post('/api/meetings/:id/end',requireAuth,async(req,res)=>{
     if(!req.authUser?.isAdmin)return res.status(403).json({message:'Only the host can end a meeting.'});
@@ -66,9 +73,9 @@ function registerMeetingRoom(app, { requireAuth, Meeting, env = process.env, now
     rooms.delete(req.params.id);return res.json({ok:true,ended:true});
   });
   // Poll: returns what is new for me (signals, chat) and whether the other person is in the room.
-  app.get('/api/meetings/:id/room/poll', requireAuth, async (req, res) => {
+  app.get(routes('/poll'), requireAuth, async (req, res) => {
     const ctx = await access(req, res,true); if (!ctx) return;
-    const room = roomOf(req.params.id), after = Number(req.query.signal) || 0, afterMessage = Number(req.query.message) || 0;
+    const room = roomOf(roomKey(req)), after = Number(req.query.signal) || 0, afterMessage = Number(req.query.message) || 0;
     room.seen[ctx.role] = now();
     const mine = room.signals[ctx.role];
     res.set('Cache-Control', 'no-store').json({
@@ -78,24 +85,24 @@ function registerMeetingRoom(app, { requireAuth, Meeting, env = process.env, now
       messages: room.messages.filter(item => item.seq > afterMessage),
     });
   });
-  app.post('/api/meetings/:id/room/signal', requireAuth, async (req, res) => {
+  app.post(routes('/signal'), requireAuth, async (req, res) => {
     const ctx = await access(req, res); if (!ctx) return;
     const { type, data } = req.body || {};
     if (!['offer', 'answer', 'candidate', 'hangup', 'decline'].includes(type)) return res.status(400).json({ message: 'Invalid signal.' });
     const size = JSON.stringify(data ?? null).length;
     if (size > 20000) return res.status(413).json({ message: 'Signal too large.' });
-    const room = roomOf(req.params.id), queue = room.signals[other(ctx.role)];
+    const room = roomOf(roomKey(req)), queue = room.signals[other(ctx.role)];
     queue.push({ seq: ++room.seq, type, data: data ?? null });
     // Who is being rung: set by an offer, cleared once it is answered, declined or hung up (the admin's incoming-call check reads this).
     if (type === 'offer') room.ringing = { from: ctx.role, kind: data?.kind === 'video' ? 'video' : 'voice', at: now() }; else if (['answer', 'hangup', 'decline'].includes(type)) room.ringing = null; // candidates follow an offer and must not stop the ringing
     if (queue.length > MAX_SIGNALS) queue.splice(0, queue.length - MAX_SIGNALS);
     res.json({ ok: true });
   });
-  app.post('/api/meetings/:id/room/message', requireAuth, async (req, res) => {
+  app.post(routes('/message'), requireAuth, async (req, res) => {
     const ctx = await access(req, res); if (!ctx) return;
     const text = typeof req.body?.text === 'string' ? req.body.text.trim().slice(0, 1000) : '';
     if (!text) return res.status(400).json({ message: 'Write a message first.' });
-    const room = roomOf(req.params.id), item = { seq: ++room.seq, from: ctx.role, name: ctx.name, text, at: new Date(now()).toISOString() };
+    const room = roomOf(roomKey(req)), item = { seq: ++room.seq, from: ctx.role, name: ctx.name, text, at: new Date(now()).toISOString() };
     room.messages.push(item);
     if (room.messages.length > MAX_MESSAGES) room.messages.splice(0, room.messages.length - MAX_MESSAGES);
     res.status(201).json({ item });

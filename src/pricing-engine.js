@@ -32,21 +32,21 @@ function pickPolicy(offeringId, ctx, date, warnings) {
   return rows[0];
 }
 
-function baseCharge(p, qty, hours, days) {
-  switch (p.pricingMode) {
-    case 'fixed': return { amount: p.baseAmountCents * qty, basis: qty > 1 ? `${qty} × fixed` : 'per event' };
+function feeCharge(p, qty, hours, days) {
+  switch (p.basis||'per_unit') {
+    case 'fixed': return { amount: p.amountCents * qty, basis: qty > 1 ? `${qty} × fixed` : 'per event' };
     case 'hourly': {
       if (hours == null) return { missing: 'hours' };
-      return { amount: p.baseAmountCents * Math.max(hours, p.minimumDuration || 0), basis: `${hours} h` };
+      return { amount: p.amountCents * Math.max(hours, p.minimumDuration || 0), basis: `${hours} h` };
     }
     case 'daily': {
       if (days == null) return { missing: 'days' };
-      return { amount: p.baseAmountCents * days, basis: `${days} day(s)` };
+      return { amount: p.amountCents * days, basis: `${days} day(s)` };
     }
-    case 'per_unit': return { amount: p.baseAmountCents * qty, basis: `${qty} unit(s)` };
+    case 'per_unit': return { amount: p.amountCents * qty, basis: `${qty} unit(s)` };
     case 'per_unit_per_day': {
       if (days == null) return { missing: 'days' };
-      return { amount: p.baseAmountCents * qty * days, basis: `${qty} unit(s) × ${days} day(s)` };
+      return { amount: p.amountCents * qty * days, basis: `${qty} unit(s) × ${days} day(s)` };
     }
     case 'tiered': { // tier is chosen by quantity; the whole quantity is charged at that tier's rate
       const tier = (p.tiers || []).find((t) => qty >= t.from && (t.to == null || qty <= t.to));
@@ -58,13 +58,7 @@ function baseCharge(p, qty, hours, days) {
   }
 }
 
-// Extra units beyond includedQuantity are charged at additionalUnitRateCents (per_unit / fixed policies only).
-function extraUnits(p, qty) {
-  if (!p.includedQuantity || !p.additionalUnitRateCents || qty <= p.includedQuantity) return 0;
-  return (qty - p.includedQuantity) * p.additionalUnitRateCents;
-}
-
-// Overrides first, then every other matching adjustment in priority order. A percentage always applies to the line's base charge.
+// Overrides first, then every other matching adjustment in priority order. A percentage applies to the fee-category subtotal.
 function applyConditions(p, base, facts, qty, hours) {
   const rules = (p.conditions || []).filter((c) => matches(c, facts)).sort((a, b) => (a.priority || 0) - (b.priority || 0));
   let amount = base, deltas = [];
@@ -102,16 +96,19 @@ function calculateBookingPrice(booking, ctx) {
     const isPackage = offering.type === 'package' || components.length > 0;
     if (policy) {
       line.policyId = policy.id; used.set(policy.id, policy.version || 1);
-      const base = baseCharge(policy, qty, hours, days);
-      if (base.quote) { line.status = 'quote_required'; quoteRequired = true; }
-      else if (base.missing) { line.status = 'quote_required'; quoteRequired = true; warnings.push(`${offering.name}: ${base.missing} is required for ${policy.pricingMode} pricing.`); }
-      else {
-        const units = policy.pricingUnits || [];
-        // A fee line with its own pricing mode is billed by that mode's basis; older lines (no mode) stay amount × quantity.
-        const unitCost = (unit) => { if (!unit.basis) return unit.amountCents * qty; const part = baseCharge({ pricingMode: unit.basis, baseAmountCents: unit.amountCents, minimumDuration: 0, tiers: [] }, qty, hours, days); return part.amount || 0; };
-        const unitCharge = units.reduce((sum, unit) => sum + unitCost(unit), 0);
-        const { amount, adjustments } = applyConditions(policy, base.amount + extraUnits(policy, qty) + unitCharge, { ...facts, quantity: qty }, qty, hours);
-        line.rate = policy.baseAmountCents; line.billingBasis = base.basis; line.adjustments = [...adjustments, ...units.map((unit) => ({ label: unit.type, change: unitCost(unit) }))]; line.total = amount;
+      const units=policy.pricingUnits||[];
+      const charges=units.map(unit=>({...feeCharge({...unit,minimumDuration:policy.minimumDuration,tiers:policy.tiers},qty,hours,days),label:unit.type}));
+      const missing=charges.find(part=>part.missing);
+      if(policy.pricingMode==='custom_quote'||charges.some(part=>part.quote)){
+        line.status='quote_required';quoteRequired=true;
+      }else if(missing){
+        line.status='quote_required';quoteRequired=true;warnings.push(`${offering.name}: ${missing.missing} is required for ${missing.label} pricing.`);
+      }else{
+        const subtotal=charges.reduce((sum,part)=>sum+part.amount,0);
+        const {amount,adjustments}=applyConditions(policy,subtotal,{...facts,quantity:qty},qty,hours);
+        line.rate=units.reduce((sum,unit)=>sum+unit.amountCents,0);
+        line.billingBasis=charges.map(part=>`${part.label}: ${part.basis}`).join('; ')||'No fee categories';
+        line.adjustments=[...charges.map(part=>({label:part.label,change:part.amount})),...adjustments];line.total=amount;
       }
       // Fixed/included package price covers its required components; only components marked "priced" are charged again (explicit upgrades).
       for (const c of components) {
@@ -188,7 +185,6 @@ function validatePolicy(p, existing = []) {
   const unitTypes = (p.pricingUnits || []).map((unit) => unit.type);
   if (new Set(unitTypes).size !== unitTypes.length) errors.push('A pricing unit can only be added once.');
   if ((p.pricingUnits || []).some((unit) => !unit.type || !isCents(unit.amountCents))) errors.push('A pricing unit is invalid.');
-  if (['fixed', 'hourly', 'daily', 'per_unit', 'per_unit_per_day'].includes(p.pricingMode) && !isCents(p.baseAmountCents)) errors.push('Enter a valid amount.');
   if (p.pricingMode === 'tiered') {
     const t = [...(p.tiers || [])].sort((a, b) => a.from - b.from);
     if (!t.length) errors.push('Tiered pricing needs at least one tier.');

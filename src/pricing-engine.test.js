@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {eventHours,suggestUnitPrices,calculateBookingPrice:calc,validatePolicy,reservationDemand}=require('./pricing-engine');
 const O=(id,type='equipment',extra={})=>({id,name:id,type,...extra});
-const P=(offeringId,pricingMode,baseAmountCents,extra={})=>({id:`p-${offeringId}-${pricingMode}${extra.priority||0}`,offeringId,name:'p',pricingMode,baseAmountCents,status:'active',priority:0,version:1,...extra});
+const P=(offeringId,pricingMode,amountCents,extra={})=>({id:`p-${offeringId}-${pricingMode}${extra.priority||0}`,offeringId,name:'p',pricingMode,pricingUnits:[{type:'Rental fee',amountCents,basis:pricingMode}],status:'active',priority:0,version:1,...extra});
 const run=(offerings,policies,selections,event={},extra={})=>calc({selections,event,...extra},{offerings,policies,today:'2026-06-01',taxes:extra.taxes||[]});
 const q=(offeringId,quantity=1)=>({offeringId,quantity});
 
@@ -34,7 +34,7 @@ test('policy effective dates and priority',()=>{
  assert.equal(run([O('a')],pols,[q('a')],{date:'2026-12-10'}).total,900);
  assert.equal(run([O('a')],[{...pols[0],status:'draft'}],[q('a')]).quoteRequired,true);
 });
-test('conditional adjustments: fixed, percent on base, per additional hour, override; no rule = no surcharge',()=>{
+test('conditional adjustments: fixed, percent on fee subtotal, per additional hour, override; no rule = no surcharge',()=>{
  const c=(field,operator,value,adjustmentType,adjustmentValue,priority=0)=>({field,operator,value,adjustmentType,adjustmentValue,priority});
  const off=[O('a','service')];
  assert.equal(run(off,[P('a','fixed',10000,{conditions:[c('weekend','eq',true,'percent',1000)]})],[q('a')],{weekend:true}).total,11000);
@@ -110,4 +110,16 @@ test('each fee line is billed by its own pricing mode; lines without a mode stay
  assert.equal(run([O('a')],[pol([unit('Rental fee',1000)])],[q('a',3)]).total,3000); // legacy line
  assert.equal(run([O('a')],[pol([unit('Rental fee',1000,'daily')])],[q('a',3)],{days:2}).total,2000); // 2 days, quantity not multiplied
  assert.equal(run([O('a')],[pol([unit('Rental fee',1000,'per_unit_per_day'),unit('Delivery fee',500,'fixed')])],[q('a',2)],{days:2}).total,4000+1000);
+});
+
+test('legacy base amounts never contribute to totals or suggested quote rates',()=>{
+ const policy=P('dry-ice','fixed',0,{baseAmountCents:40000});
+ const result=run([O('dry-ice')],[policy],[q('dry-ice')]);
+ assert.equal(result.total,0);assert.equal(result.items[0].rate,0);assert.equal(suggestUnitPrices(result,[q('dry-ice')])[0].unitPrice,0);
+ assert.equal(run([O('dry-ice')],[{...policy,pricingUnits:[{type:'Rental fee',amountCents:7500}]}],[q('dry-ice',2)]).total,15000);
+ assert.equal(run([O('dry-ice')],[{...policy,pricingUnits:[]}],[q('dry-ice')]).total,0);
+});
+test('a fee that needs an event duration requires a quote instead of silently becoming free',()=>{
+ const result=run([O('a')],[P('a','fixed',0,{pricingUnits:[{type:'Hourly fee',amountCents:10000,basis:'hourly'}]})],[q('a')]);
+ assert.equal(result.quoteRequired,true);assert.ok(result.warnings.some(item=>/hours/.test(item)));
 });

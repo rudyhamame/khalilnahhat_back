@@ -46,7 +46,7 @@ async function deleteBooking(sr, { EventBooking, Meeting, remove }) {
   return { deleted: Boolean(removed), cloudinaryCleanupPending: Boolean(removed?.cloudinaryCleanupPending) };
 }
 
-function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Model = ServiceRequest, sendDecision = sendBookingDecision, sendRequested = sendBookingRequested, notify = notifyBooking }) {
+function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Model = ServiceRequest, sendDecision = sendBookingDecision, sendRequested = sendBookingRequested, notify = notifyBooking, loadEquipment = () => require('./equipment').Equipment.find({isActive:true}).lean() }) {
   const find = (id) => Model.findOne({ externalId: id });
   const notFound = (res) => res.status(404).json({ message: 'Service request not found.' });
   const own = (req, sr) => sr && String(sr.userId) === String(req.authUser._id);
@@ -98,7 +98,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
 
   // The client edits ONE data atom of their own booking. Atoms that change what was priced or checked (date, time, venue, guests, event type)
   // send the booking back for a new availability check and withdraw the quote, only after the client acknowledges it; they are refused once a payment exists.
-  // Service/equipment selections are priced items, so they stay on the "Request changes" flow.
+  // Rental quantities are saved here too, with catalog validation and a fresh availability check.
   const eventOrder = require('./event-order');
   const PRICED = new Set(['services', 'equipment', 'music.djRequested', 'music.mcRequested', 'rental.requested']);
   const READ_ONLY = new Set(['customer.email', 'event.venue.latitude', 'event.venue.longitude', 'event.venue.source', 'event.venue.sourceId', 'event.venue.sourceAttribution']);
@@ -112,18 +112,32 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     if (!admin && !own(req, sr)) return notFound(res);
     if (!sr) return notFound(res);
     if (!sr.order || sr.status === STATUS.CANCELLED) return res.status(409).json({ message: 'This booking can no longer be edited.' });
-    const field = eventOrder.fields.find(item => item.key === path);
+    const field = (path === 'equipment' ? eventOrder.aiFields : eventOrder.fields).find(item => item.key === path);
     if (!field || READ_ONLY.has(path) || path.startsWith('customer.')) return res.status(400).json({ message: 'Personal info comes from your account. Change it in your account, not in the booking.' });
-    if (PRICED.has(path)) return res.status(400).json({ message: 'Use "Request changes" to change your services or equipment.' });
+    if (PRICED.has(path) && path !== 'equipment') return res.status(400).json({ message: 'Use "Request changes" to change your services or equipment.' });
     if (!eventOrder.validValue(field, value)) return res.status(400).json({ message: 'That value is not valid for this detail.' });
     if (parsed.data.quoteRevision !== undefined && parsed.data.quoteRevision !== (sr.quoteRevision || 0)) return res.status(409).json({ message: 'The booking changed. Reload before editing.' });
     const availability = require('./booking-availability'), previous = availability.availabilityFor(sr);
-    const reset = AFFECTS_AVAILABILITY(path) && (previous.informedAt || journey.rule(sr.status).showsPrices);
-    if (AFFECTS_AVAILABILITY(path) && (sr.payments || []).some(p => !p.voided)) return res.status(409).json({ message: 'This detail changes your date, venue or event. Contact us to change it after a payment.' });
+    const affectsAvailability = AFFECTS_AVAILABILITY(path) || path === 'equipment';
+    const reset = affectsAvailability && (previous.informedAt || journey.rule(sr.status).showsPrices);
+    if (affectsAvailability && (sr.payments || []).some(p => !p.voided)) return res.status(409).json({ message: 'This detail changes your date, venue or event. Contact us to change it after a payment.' });
+    if (path === 'equipment' && (journey.rule(sr.status).isBooked || sr.status === STATUS.ACCEPTED)) return res.status(409).json({message:'Contact us to change equipment after accepting the quote.'});
     if (reset && !parsed.data.acknowledgeReset) return res.status(409).json({ code: 'RESET_REQUIRED', message: 'Changing this sends your booking back for a new availability check and withdraws the quote.' });
+    let equipmentItems;
+    if (path === 'equipment') {
+      try {
+        const catalog = await loadEquipment();
+        equipmentItems = require('./quote-validation').normalizeQuoteItems(value.map(item=>({serviceId:item.id,quantity:item.quantity})),catalog);
+        for (const item of equipmentItems) {
+          const stock = require('./equipment-stock').stockView(catalog.find(row=>row.slug===item.serviceId));
+          if (stock.availabilityStatus === 'unavailable' || stock.availableQuantity !== null && item.quantity > stock.availableQuantity) throw new Error(`${item.name} exceeds the available stock.`);
+        }
+      } catch(error) { return res.status(400).json({message:error.message}); }
+    }
     const next = structuredClone(sr.order.toObject ? sr.order.toObject() : sr.order);
     const keys = path.split('.'); let target = next; for (const key of keys.slice(0, -1)) target = target[key] = target[key] && typeof target[key] === 'object' ? target[key] : {};
-    target[keys.at(-1)] = value;
+    target[keys.at(-1)] = equipmentItems ? equipmentItems.map(item=>({id:item.serviceId,name:item.name,quantity:item.quantity})) : value;
+    if (equipmentItems) next.rental = {...next.rental,requested:equipmentItems.length>0};
     // A venue picked from the place search also carries its address, city and map position (the read-only atoms are only ever set this way).
     if (path === 'event.venue.name' && parsed.data.place) { const p = parsed.data.place; for (const k of ['address', 'city', 'postalCode', 'country', 'source', 'sourceId', 'sourceAttribution']) if (typeof p[k] === 'string') target[k] = (k === 'postalCode' ? p[k].toUpperCase() : p[k]).slice(0, 240); for (const k of ['latitude', 'longitude']) if (Number.isFinite(p[k])) target[k] = p[k]; }
     const errors = eventOrder.validateEventOrder(next);
@@ -138,6 +152,14 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     }
     if (history.length) history[history.length - 1] = { ...history.at(-1), after: structuredClone(next) };
     sr.modificationHistory = history;
+    if (equipmentItems) {
+      const prices = new Map((sr.items||[]).map(item=>[item.serviceId,item.unitPrice]));
+      sr.items = [...(sr.items||[]).filter(item=>item.serviceId.startsWith('svc-')), ...equipmentItems.map(item=>({...item,unitPrice:prices.get(item.serviceId) ?? null}))];
+      // An old price offer cannot be adopted over a newly edited selection.
+      if (sr.negotiation && !sr.negotiation.resolvedAt) sr.negotiation = {...(sr.negotiation.toObject ? sr.negotiation.toObject() : sr.negotiation),resolvedAt:new Date(),withdrawn:true};
+      sr.negotiationRevision = (sr.negotiationRevision||0)+1;
+      if (!reset) sr.quoteRevision = (sr.quoteRevision||0)+1;
+    }
     sr.order = next; sr.event = legacy.data; sr.modifiedAt = new Date();
     if (reset) {
       if (previous.informedAt) sr.availabilityHistory = [...(sr.availabilityHistory || []), { ...previous, window: sr.availabilityWindow, changedAt: new Date() }];
@@ -176,6 +198,20 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     if (eventOrder.validateEventOrder(next).length) return res.status(409).json({ message: 'Undoing that would leave the booking incomplete. Undo the later changes first.' });
     const legacy = require('./quote-validation').eventSchema.safeParse(eventOrder.orderToLegacy(next));
     if (!legacy.success) return res.status(409).json({ message: 'Event details failed validation.' });
+    if (JSON.stringify(next.equipment) !== JSON.stringify(sr.order.equipment)) {
+      if (journey.rule(sr.status).isBooked || sr.status === STATUS.ACCEPTED) return res.status(409).json({message:'Contact us to change equipment after accepting the quote.'});
+      let items;
+      try {
+        const catalog=await loadEquipment();
+        items=require('./quote-validation').normalizeQuoteItems(next.equipment.map(item=>({serviceId:item.id,quantity:item.quantity})),catalog);
+        for(const item of items){const stock=require('./equipment-stock').stockView(catalog.find(row=>row.slug===item.serviceId));if(stock.availabilityStatus==='unavailable'||stock.availableQuantity!==null&&item.quantity>stock.availableQuantity)throw new Error(`${item.name} exceeds the available stock.`);}
+      } catch(error){return res.status(409).json({message:error.message});}
+      const prices=new Map((sr.items||[]).map(item=>[item.serviceId,item.unitPrice]));
+      sr.items=[...(sr.items||[]).filter(item=>item.serviceId.startsWith('svc-')),...items.map(item=>({...item,unitPrice:prices.get(item.serviceId)??null}))];
+      sr.status=STATUS.PENDING;sr.acceptedAt=null;sr.expiresAt=null;sr.reminderSentAt=null;
+      sr.availabilityAcceptedAt=null;sr.availabilityUnavailableAt=null;sr.availabilityReason='';sr.availabilityWindow='';
+      sr.quoteRevision=(sr.quoteRevision||0)+1;
+    }
     history[index] = { at: entry.at, undoneAt: new Date() };
     sr.order = next; sr.event = legacy.data; sr.modificationHistory = history; sr.modificationCount = Math.max(0, (sr.modificationCount || 1) - 1);
     sr.modifiedAt = history.some((item) => !item.undoneAt) ? new Date() : null; // everything undone: the booking is no longer "modified"

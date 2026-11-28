@@ -9,7 +9,7 @@ const { calculateBookingPrice, eventHours, suggestUnitPrices, reservationDemand,
 const policySchema = new mongoose.Schema({
   id: { type: String, required: true, unique: true }, offeringId: { type: String, required: true, index: true },
   name: { type: String, required: true, trim: true }, pricingMode: { type: String, enum: MODES, required: true }, modeId: { type: String, default: '' }, // modeId: the Mode card entry chosen; pricingMode is that mode's calculation type
-  currency: { type: String, default: 'CAD' }, baseAmountCents: { type: Number, default: 0 }, minimumDuration: Number,
+  currency: { type: String, default: 'CAD' }, minimumDuration: Number,
   includedQuantity: Number, additionalUnitRateCents: Number, tiers: { type: [new mongoose.Schema({ from: Number, to: Number, rateCents: Number }, { _id: false })], default: [] },
   pricingUnits: { type: [new mongoose.Schema({ type: String, amountCents: Number, modeId: String, basis: String, currency: String, includedQuantity: Number, factors: { type: [mongoose.Schema.Types.Mixed], default: [] } }, { _id: false })], default: [] }, // fee lines; each may hold pricing factors with priced steps
   effectiveFrom: String, effectiveUntil: String, priority: { type: Number, default: 0 }, status: { type: String, enum: ['active', 'draft'], default: 'draft' },
@@ -27,7 +27,7 @@ const offerInput = z.object({ name: z.string().trim().min(1, 'Enter an offer nam
 const cents = z.number().int().min(0).max(100000000);
 const policyInput = z.object({
   offeringId: z.string().trim().min(1).max(160), name: z.string().trim().min(1).max(160), pricingMode: z.enum(MODES), modeId: z.string().trim().max(64).optional(), currency: z.enum(['CAD', 'USD']).default('CAD'),
-  baseAmountCents: cents.default(0), minimumDuration: z.number().min(0).max(240).optional(), includedQuantity: z.number().int().min(1).optional(), additionalUnitRateCents: cents.optional(),
+  minimumDuration: z.number().min(0).max(240).optional(), includedQuantity: z.number().int().min(1).optional(), additionalUnitRateCents: cents.optional(),
   tiers: z.array(z.object({ from: z.number().int().min(1), to: z.number().int().nullable().optional(), rateCents: cents })).max(20).default([]),
   pricingUnits: z.array(z.object({ type: z.string().trim().min(1).max(80), amountCents: cents, modeId: z.string().trim().max(64).optional(), currency: z.enum(['CAD', 'USD']).optional(), includedQuantity: z.number().int().min(1).optional(), factors: z.array(z.object({ factorId: z.string().trim().min(1).max(64), steps: z.array(z.object({ label: z.string().trim().min(1, 'Name every step.').max(80), amountCents: cents })).max(30).default([]) })).max(20).default([]) })).max(20).default([]),
   effectiveFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('')), effectiveUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().or(z.literal('')),
@@ -48,7 +48,7 @@ async function loadContext() {
       stock: e.stockTracked ? e.quantityOwned : null, components: [] });
   }
   for (const o of offers) offerings.push({ id: `offer-${o.id}`, name: o.name, type: 'package', category: 'offers', offer: true, isActive: true, stock: null, components: o.components.map((m) => ({ offeringId: m.offeringId, quantity: m.quantity, inclusion: 'included' })) });
-  return { offerings, policies: explicit.map(({ _id, __v, ...p }) => p), explicit: explicit.map(({ _id, __v, ...p }) => p), today: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' }) };
+  return { offerings, policies: explicit.map(({ _id, __v, baseAmountCents, ...p }) => p), explicit: explicit.map(({ _id, __v, baseAmountCents, ...p }) => p), today: new Date().toLocaleDateString('en-CA', { timeZone: 'America/Toronto' }) };
 }
 
 const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -134,7 +134,7 @@ function registerPricingRoutes(app, requireAdmin) {
     const policy = { ...data, id: id || crypto.randomUUID(), version: current ? current.version + 1 : 1 };
     const errors = validatePolicy(policy, c.explicit);
     if (errors.length) return res.status(400).json({ message: errors[0], errors });
-    await PricingPolicy.updateOne({ id: policy.id }, { $set: policy }, { upsert: true });
+    await PricingPolicy.updateOne({ id: policy.id }, { $set: policy, $unset:{baseAmountCents:1} }, { upsert: true, strict:false });
     res.status(id ? 200 : 201).json({ policy });
   };
   // Offers: save the bundle; its price is set through the normal policy form under the id `offer-<id>`.

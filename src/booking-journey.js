@@ -46,8 +46,11 @@ function describeRequest(request){
  const paid=(request.payments||[]).some(p=>!p.voided&&(p.amountCents||0)>0);
  let stage=internal.isBooked?'booked':paid?'deposit_paid':internal.showsPrices?'quote_ready':availability.status==='unavailable'?'unavailable':availability.status==='available'?'available':'requested';
  let previous=null,previousKey=null; // the status the booking had before the client's edit replaced it, so the app can still show it
- const display=contract.clientStages[stage];
- const path=contract.clientPath.map(key=>key==='available'&&stage==='unavailable'?'unavailable':key==='requested'&&stage==='modified'?'modified':key).map(key=>({status:key,...contract.clientStages[key]}));
+ // After a client edit the booking waits for the administrator again: the first step reads "Booking modified" until the team acts on it.
+ const pendingEdit=Boolean(request.modifiedAt)&&!paid,approval={label:'Booking modified',labelAr:'تم تعديل الحجز',adminLabel:'Booking modified',adminLabelAr:'تم تعديل الحجز'};
+ const stageOf=key=>key==='requested'&&pendingEdit?{...contract.clientStages.requested,...approval}:contract.clientStages[key];
+ const display=stageOf(stage);
+ const path=contract.clientPath.map(key=>key==='available'&&stage==='unavailable'?'unavailable':key).map(key=>({status:key,...stageOf(key)}));
  return {...internal,...display,clientCancellable:internal.cancellable&&request.status!==STATUS.EXPIRED,clientStatus:stage,previousClientStatus:previousKey,previousLabel:previous?.label||null,previousLabelAr:previous?.labelAr||null,path,branches:branchesOf(request,stage),canDiscussAvailability:stage==='unavailable'&&internal.repriceable&&!(request.payments||[]).some(p=>!p.voided)};
 }
 // The REAL booking status: one stored key on the booking (requested, available, unavailable, quote_ready, deposit_paid, booked, cancelled), derived from the lifecycle status, availability and payments.

@@ -114,3 +114,12 @@ test('quote decisions are parallel, belong to the quote, and a client cancellati
   assert.equal(cancelled('modified').afterStage, 'requested');
   assert.equal(journey.describeRequest({ ...base, status: 'cancelled', declinedBy: 'admin' }).branches.cancelled, null);
 });
+
+test('an edited booking that the team has not acted on again reads "Booking modified"', () => {
+  const journey = require('./booking-journey');
+  const edited = journey.describeRequest({ status: 'pending', modifiedAt: new Date(), payments: [] });
+  assert.equal(edited.clientStatus, 'requested');
+  assert.equal(edited.label, 'Booking modified');
+  assert.equal(edited.path[0].label, 'Booking modified');
+  assert.equal(journey.describeRequest({ status: 'pending', payments: [] }).label, 'Booking submitted');
+});

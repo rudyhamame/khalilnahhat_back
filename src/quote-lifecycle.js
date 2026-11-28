@@ -105,29 +105,34 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
   const AFFECTS_AVAILABILITY = path => /^event\.(type|title|date|startTime|endTime|guestCount|venue\.|setup\.)/.test(path);
   // One handler for both: the owner edits their own booking; an administrator edits any booking from the admin Booking pages.
   const orderEdit = (admin) => async (req, res) => {
-    const parsed = z.object({ path: z.string().max(80), value: z.any(), quoteRevision: z.number().int().nonnegative().optional(), acknowledgeReset: z.boolean().optional(), place: z.record(z.any()).optional(), countsAsModification: z.boolean().optional() }).safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: 'Choose a detail and its new value.' });
-    const { path } = parsed.data; const value = path === 'event.venue.postalCode' && typeof parsed.data.value === 'string' ? parsed.data.value.toUpperCase() : parsed.data.value; // postal codes are always capitals
+    const patchSchema=z.object({path:z.string().max(80),value:z.any(),place:z.record(z.any()).optional()});
+    const parsed=z.object({path:z.string().max(80).optional(),value:z.any().optional(),patches:z.array(patchSchema).min(1).max(100).optional(),quoteRevision:z.number().int().nonnegative().optional(),acknowledgeReset:z.boolean().optional(),place:z.record(z.any()).optional(),countsAsModification:z.boolean().optional()}).refine(body=>Boolean(body.path)!==Boolean(body.patches)&&(!body.patches||body.quoteRevision!==undefined)).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: 'Choose details and their new values.' });
+    const patches=(parsed.data.patches||[{path:parsed.data.path,value:parsed.data.value,place:parsed.data.place}]).map(patch=>({...patch,value:patch.path==='event.venue.postalCode'&&typeof patch.value==='string'?patch.value.toUpperCase():patch.value}));
+    if(new Set(patches.map(patch=>patch.path)).size!==patches.length)return res.status(400).json({message:'Each booking detail can appear only once.'});
     const sr = await find(req.params.id);
     if (!admin && !own(req, sr)) return notFound(res);
     if (!sr) return notFound(res);
     if (!sr.order || sr.status === STATUS.CANCELLED) return res.status(409).json({ message: 'This booking can no longer be edited.' });
-    const field = (path === 'equipment' ? eventOrder.aiFields : eventOrder.fields).find(item => item.key === path);
-    if (!field || READ_ONLY.has(path) || path.startsWith('customer.')) return res.status(400).json({ message: 'Personal info comes from your account. Change it in your account, not in the booking.' });
-    if (PRICED.has(path) && path !== 'equipment') return res.status(400).json({ message: 'Use "Request changes" to change your services or equipment.' });
-    if (!eventOrder.validValue(field, value)) return res.status(400).json({ message: 'That value is not valid for this detail.' });
+    for(const {path,value} of patches){
+      const field = (path === 'equipment' ? eventOrder.aiFields : eventOrder.fields).find(item => item.key === path);
+      if (!field || READ_ONLY.has(path) || path.startsWith('customer.')) return res.status(400).json({ message: 'Personal info comes from your account. Change it in your account, not in the booking.' });
+      if (PRICED.has(path) && path !== 'equipment') return res.status(400).json({ message: 'Use "Request changes" to change your services or equipment.' });
+      if (!eventOrder.validValue(field, value)) return res.status(400).json({ message: 'That value is not valid for this detail.', fields:[path] });
+    }
     if (parsed.data.quoteRevision !== undefined && parsed.data.quoteRevision !== (sr.quoteRevision || 0)) return res.status(409).json({ message: 'The booking changed. Reload before editing.' });
     const availability = require('./booking-availability'), previous = availability.availabilityFor(sr);
-    const affectsAvailability = AFFECTS_AVAILABILITY(path) || path === 'equipment';
-    const reset = affectsAvailability && (previous.informedAt || journey.rule(sr.status).showsPrices);
+    const affectsAvailability = patches.some(({path})=>AFFECTS_AVAILABILITY(path)||path==='equipment');
+    const equipmentPatch=patches.find(patch=>patch.path==='equipment');
+    // Any client edit of a booking the team already acted on sends it back to the administrator for approval (not once it is booked).
+    const reset = (affectsAvailability || (!admin && !journey.rule(sr.status).isBooked)) && (previous.informedAt || journey.rule(sr.status).showsPrices);
     if (affectsAvailability && (sr.payments || []).some(p => !p.voided)) return res.status(409).json({ message: 'This detail changes your date, venue or event. Contact us to change it after a payment.' });
-    if (path === 'equipment' && (journey.rule(sr.status).isBooked || sr.status === STATUS.ACCEPTED)) return res.status(409).json({message:'Contact us to change equipment after accepting the quote.'});
-    if (reset && !parsed.data.acknowledgeReset) return res.status(409).json({ code: 'RESET_REQUIRED', message: 'Changing this sends your booking back for a new availability check and withdraws the quote.' });
+    if (equipmentPatch && (journey.rule(sr.status).isBooked || sr.status === STATUS.ACCEPTED)) return res.status(409).json({message:'Contact us to change equipment after accepting the quote.'});
     let equipmentItems;
-    if (path === 'equipment') {
+    if (equipmentPatch) {
       try {
         const catalog = await loadEquipment();
-        equipmentItems = require('./quote-validation').normalizeQuoteItems(value.map(item=>({serviceId:item.id,quantity:item.quantity})),catalog);
+        equipmentItems = require('./quote-validation').normalizeQuoteItems(equipmentPatch.value.map(item=>({serviceId:item.id,quantity:item.quantity})),catalog);
         for (const item of equipmentItems) {
           const stock = require('./equipment-stock').stockView(catalog.find(row=>row.slug===item.serviceId));
           if (stock.availabilityStatus === 'unavailable' || stock.availableQuantity !== null && item.quantity > stock.availableQuantity) throw new Error(`${item.name} exceeds the available stock.`);
@@ -135,18 +140,22 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
       } catch(error) { return res.status(400).json({message:error.message}); }
     }
     const next = structuredClone(sr.order.toObject ? sr.order.toObject() : sr.order);
-    const keys = path.split('.'); let target = next; for (const key of keys.slice(0, -1)) target = target[key] = target[key] && typeof target[key] === 'object' ? target[key] : {};
-    target[keys.at(-1)] = equipmentItems ? equipmentItems.map(item=>({id:item.serviceId,name:item.name,quantity:item.quantity})) : value;
+    for(const {path,value,place} of patches){
+      const keys = path.split('.'); let target = next; for (const key of keys.slice(0, -1)) target = target[key] = target[key] && typeof target[key] === 'object' ? target[key] : {};
+      target[keys.at(-1)] = path==='equipment' ? equipmentItems.map(item=>({id:item.serviceId,name:item.name,quantity:item.quantity})) : value;
+      // Address metadata can only be set together with a searched venue.
+      if (path === 'event.venue.name' && place) { for (const k of ['address', 'city', 'postalCode', 'country', 'source', 'sourceId', 'sourceAttribution']) if (typeof place[k] === 'string') target[k] = (k === 'postalCode' ? place[k].toUpperCase() : place[k]).slice(0, 240); for (const k of ['latitude', 'longitude']) if (Number.isFinite(place[k])) target[k] = place[k]; }
+    }
     if (equipmentItems) next.rental = {...next.rental,requested:equipmentItems.length>0};
-    // A venue picked from the place search also carries its address, city and map position (the read-only atoms are only ever set this way).
-    if (path === 'event.venue.name' && parsed.data.place) { const p = parsed.data.place; for (const k of ['address', 'city', 'postalCode', 'country', 'source', 'sourceId', 'sourceAttribution']) if (typeof p[k] === 'string') target[k] = (k === 'postalCode' ? p[k].toUpperCase() : p[k]).slice(0, 240); for (const k of ['latitude', 'longitude']) if (Number.isFinite(p[k])) target[k] = p[k]; }
     const errors = eventOrder.validateEventOrder(next);
     if (errors.length) return res.status(400).json({ message: 'That change leaves the booking incomplete or invalid.', fields: errors });
     const legacy = require('./quote-validation').eventSchema.safeParse(eventOrder.orderToLegacy(next));
     if (!legacy.success) return res.status(400).json({ message: 'Event details failed validation.' });
+    if(JSON.stringify(next)===JSON.stringify(sr.order.toObject ? sr.order.toObject() : sr.order))return res.json({item:serialize(sr,admin),reset:false});
+    if (reset && !parsed.data.acknowledgeReset) return res.status(409).json({ code: 'RESET_REQUIRED', message: 'Submitting these changes sends your booking back for a new availability check and withdraws the current quote.' });
     // One history entry per Save modification: the order before it and, once its edits are in, the order after it. Undo reverts just that entry's changes.
     let history = [...(sr.modificationHistory || [])];
-    if (parsed.data.countsAsModification !== false) {
+    if (parsed.data.patches || parsed.data.countsAsModification !== false) {
       history = history.slice(-19).concat({ at: new Date(), before: structuredClone(sr.order.toObject ? sr.order.toObject() : sr.order), event: structuredClone(sr.event?.toObject ? sr.event.toObject() : sr.event), after: null });
       sr.modificationCount = (sr.modificationCount || 0) + 1;
     }
@@ -160,6 +169,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
       sr.negotiationRevision = (sr.negotiationRevision||0)+1;
       if (!reset) sr.quoteRevision = (sr.quoteRevision||0)+1;
     }
+    if(parsed.data.patches&&!reset&&!equipmentItems)sr.quoteRevision=(sr.quoteRevision||0)+1;
     sr.order = next; sr.event = legacy.data; sr.modifiedAt = new Date();
     if (reset) {
       if (previous.informedAt) sr.availabilityHistory = [...(sr.availabilityHistory || []), { ...previous, window: sr.availabilityWindow, changedAt: new Date() }];

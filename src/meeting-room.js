@@ -49,6 +49,7 @@ function registerMeetingRoom(app, { requireAuth, Meeting, Booking, env = process
     return { meeting, role: admin ? 'host' : 'guest', name: admin ? 'Khalil' : (user.firstName || meeting.bookedByName || 'Client') };
   }
   const other = role => (role === 'host' ? 'guest' : 'host');
+  const messageView=(item,user)=>{const {senderId,...view}=item;return {...view,canEdit:senderId===String(user._id)};};
 
   // Admin only: calls from clients that are ringing right now (an offer in the last minute that nobody has answered, declined or ended).
   app.get('/api/meetings/room/incoming', requireAuth, async (req, res) => {
@@ -78,11 +79,13 @@ function registerMeetingRoom(app, { requireAuth, Meeting, Booking, env = process
     const room = roomOf(roomKey(req)), after = Number(req.query.signal) || 0, afterMessage = Number(req.query.message) || 0;
     room.seen[ctx.role] = now();
     const mine = room.signals[ctx.role];
+    for(const item of room.messages){if(item.from!==ctx.role&&!item.deliveredAt){item.deliveredAt=new Date(now()).toISOString();item.revision=++room.seq;}}
     res.set('Cache-Control', 'no-store').json({
       peerOnline: now() - room.seen[other(ctx.role)] < 8000,
       clientJoinedAt:ctx.meeting.clientJoinedAt||null,
       signals: mine.filter(item => item.seq > after),
-      messages: room.messages.filter(item => item.seq > afterMessage),
+      messages: room.messages.filter(item => (item.revision||item.seq) > afterMessage).map(item=>messageView(item,req.authUser)),
+      messageCursor:room.seq,
     });
   });
   app.post(routes('/signal'), requireAuth, async (req, res) => {
@@ -102,10 +105,33 @@ function registerMeetingRoom(app, { requireAuth, Meeting, Booking, env = process
     const ctx = await access(req, res); if (!ctx) return;
     const text = typeof req.body?.text === 'string' ? req.body.text.trim().slice(0, 1000) : '';
     if (!text) return res.status(400).json({ message: 'Write a message first.' });
-    const room = roomOf(roomKey(req)), item = { seq: ++room.seq, from: ctx.role, name: ctx.name, text, at: new Date(now()).toISOString() };
+    const room = roomOf(roomKey(req)), item = { seq: ++room.seq, senderId:String(req.authUser._id), from: ctx.role, name: ctx.name, text, at: new Date(now()).toISOString() };
     room.messages.push(item);
     if (room.messages.length > MAX_MESSAGES) room.messages.splice(0, room.messages.length - MAX_MESSAGES);
-    res.status(201).json({ item });
+    res.status(201).json({ item:messageView(item,req.authUser) });
+  });
+  app.patch(routes('/message/:messageId'),requireAuth,async(req,res)=>{
+    const ctx=await access(req,res);if(!ctx)return;
+    const room=roomOf(roomKey(req)),item=room.messages.find(message=>String(message.seq)===req.params.messageId);
+    if(!item)return res.status(404).json({message:'Message not found.'});
+    if(item.senderId!==String(req.authUser._id))return res.status(403).json({message:'You can only edit your own messages.'});
+    const text=typeof req.body?.text==='string'?req.body.text.trim().slice(0,1000):'';
+    if(!text)return res.status(400).json({message:'Write a message first.'});
+    if(text!==item.text){item.text=text;item.editedAt=new Date(now()).toISOString();item.revision=++room.seq;}
+    res.json({item:messageView(item,req.authUser)});
+  });
+  app.post(routes('/message/seen'),requireAuth,async(req,res)=>{
+    const ctx=await access(req,res);if(!ctx)return;
+    const ids=req.body?.ids;
+    if(!Array.isArray(ids)||ids.length>MAX_MESSAGES||ids.some(id=>!Number.isSafeInteger(id)||id<1))return res.status(400).json({message:'Choose valid messages.'});
+    const room=roomOf(roomKey(req)),selected=new Set(ids),items=[];
+    for(const item of room.messages){
+      if(selected.has(item.seq)&&item.from!==ctx.role){
+        if(!item.seenAt){item.seenAt=new Date(now()).toISOString();item.deliveredAt||=item.seenAt;item.revision=++room.seq;}
+        items.push(messageView(item,req.authUser));
+      }
+    }
+    res.json({items});
   });
 }
 module.exports = { registerMeetingRoom, iceServers,forgetMeetingRoom:id=>rooms.delete(String(id)) };

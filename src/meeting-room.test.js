@@ -7,15 +7,15 @@ const {registerMeetingRoom,iceServers}=require('./meeting-room');
 const start=new Date('2026-12-01T15:00:00Z'),id=String(new mongoose.Types.ObjectId()),clientId=new mongoose.Types.ObjectId(),stranger=new mongoose.Types.ObjectId();
 const meeting={id,status:'booked',mode:'online',start,durationMin:30,bookedBy:clientId,bookedByName:'Ana Client',topic:'Wedding'};
 async function boot(clock){
-  const users={host:{_id:new mongoose.Types.ObjectId(),isAdmin:true,firstName:'Khalil'},guest:{_id:clientId,firstName:'Ana'},stranger:{_id:stranger,firstName:'X'}};
+  const users={host:{_id:new mongoose.Types.ObjectId(),isAdmin:true,firstName:'Khalil'},guest:{_id:clientId,firstName:'Ana'},stranger:{_id:stranger,firstName:'X'},host2:{_id:new mongoose.Types.ObjectId(),isAdmin:true,firstName:'Other admin'}};
   const app=express();app.use(express.json());
   let row={...meeting,clientJoinedAt:null,attendanceTrackingStartedAt:new Date(start.getTime()-3600000)};
   const Model={findById:async()=>row?{...row}:null,find:async()=>row?[{...row}]:[],updateOne:async(query,update)=>{if(!row||row.status!=='booked'||row.clientJoinedAt||String(row.bookedBy)!==String(query.bookedBy))return {matchedCount:0};Object.assign(row,update.$set);return {matchedCount:1};},findOneAndDelete:async query=>{assert.equal(query.status,'booked');assert.equal(query.mode,'online');assert.deepEqual(query.clientJoinedAt,{$type:'date'});if(!row||!row.clientJoinedAt)return null;const previous=row;row=null;return previous;}};
   registerMeetingRoom(app,{requireAuth:(req,_res,next)=>{req.authUser=users[req.get('x-user')];next();},Meeting:Model,Booking:{findOne:async query=>query.externalId==='ECHO-ROOM'&&(!query.userId||String(query.userId)===String(clientId))?{externalId:'ECHO-ROOM',customerName:'Ana Client'}:null},now:()=>clock.t});
   const server=await new Promise(r=>{const s=app.listen(0,()=>r(s));});const base=`http://127.0.0.1:${server.address().port}/api/meetings/${id}/room`;
   const incoming=async who=>fetch(`http://127.0.0.1:${server.address().port}/api/meetings/room/incoming`,{headers:{'x-user':who}});
-  const call=(who,path,body)=>fetch(base+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','x-user':who},body:body?JSON.stringify(body):undefined});
-  const bookingCall=(who,path='',body)=>fetch(`http://127.0.0.1:${server.address().port}/api/bookings/ECHO-ROOM/room${path}`,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','x-user':who},body:body?JSON.stringify(body):undefined});
+  const call=(who,path,body,method=body?'POST':'GET')=>fetch(base+path,{method,headers:{'Content-Type':'application/json','x-user':who},body:body?JSON.stringify(body):undefined});
+  const bookingCall=(who,path='',body,method=body?'POST':'GET')=>fetch(`http://127.0.0.1:${server.address().port}/api/bookings/ECHO-ROOM/room${path}`,{method,headers:{'Content-Type':'application/json','x-user':who},body:body?JSON.stringify(body):undefined});
   return {call,bookingCall,incoming,meeting:()=>row,end:who=>fetch(`http://127.0.0.1:${server.address().port}/api/meetings/${id}/end`,{method:'POST',headers:{'x-user':who}}),close:()=>server.close()};
 }
 test('only the booked client and an admin may enter, and the client only near the meeting time',async()=>{
@@ -41,7 +41,7 @@ test('signals and chat flow between client and Khalil, with presence',async()=>{
   assert.equal((await app.call('host','/message',{text:'   '})).status,400);
   const guestPoll=await (await app.call('guest','/poll')).json();
   assert.equal(guestPoll.messages[0].text,'Hello Ana');assert.equal(guestPoll.messages[0].from,'host');
-  const later=await (await app.call('guest',`/poll?message=${guestPoll.messages[0].seq}`)).json();assert.equal(later.messages.length,0);
+  const later=await (await app.call('guest',`/poll?message=${guestPoll.messageCursor}`)).json();assert.equal(later.messages.length,0);
   app.close();
 });
 test('TURN servers are added only when fully configured',()=>{
@@ -97,7 +97,7 @@ test('only the host can end an attended meeting; ending deletes it without reope
   await app.bookingCall('host','/poll');assert.equal((await(await app.bookingCall('guest','/poll')).json()).peerOnline,true);
   assert.equal((await app.bookingCall('guest','/message',{text:'Can we discuss my booking?'})).status,201);
   const hostPoll=await(await app.bookingCall('host','/poll')).json();assert.equal(hostPoll.messages[0].text,'Can we discuss my booking?');
-  const after=hostPoll.messages[0].seq;assert.deepEqual((await(await app.bookingCall('host',`/poll?message=${after}`)).json()).messages,[]);
+  const after=hostPoll.messageCursor;assert.deepEqual((await(await app.bookingCall('host',`/poll?message=${after}`)).json()).messages,[]);
   await app.bookingCall('host','/message',{text:'Yes, let’s talk.'});
   await app.bookingCall('guest','/signal',{type:'offer',data:{sdp:'booking-offer',kind:'video'}});
   const offer=await(await app.bookingCall('host','/poll')).json();assert.equal(offer.signals[0].data.sdp,'booking-offer');
@@ -107,5 +107,35 @@ test('only the host can end an attended meeting; ending deletes it without reope
   assert.equal((await app.bookingCall('guest','/signal',{type:'invalid'})).status,400);
   assert.equal((await app.call('host','/poll')).status,200);
   assert.ok(!(await(await app.call('host','/poll')).json()).messages.some(item=>item.text==='Can we discuss my booking?'));
+ }finally{app.close();}
+});
+
+test('message edits and sent/delivered/seen receipts synchronize through both room types',async()=>{
+ const clock={t:start.getTime()},app=await boot(clock);
+ try{
+  for(const call of [app.call,app.bookingCall]){
+   const sent=await(await call('guest','/message',{text:'First draft'})).json(),seq=sent.item.seq;
+   assert.equal(sent.item.canEdit,true);assert.equal(sent.item.deliveredAt,undefined);assert.equal(sent.item.seenAt,undefined);assert.equal(sent.item.senderId,undefined);
+   const senderPoll=await(await call('guest','/poll')).json();assert.equal(senderPoll.messages.find(item=>item.seq===seq).deliveredAt,undefined);
+   const receiverPoll=await(await call('host','/poll')).json(),delivered=receiverPoll.messages.find(item=>item.seq===seq);
+   assert.ok(delivered.deliveredAt);assert.equal(delivered.seenAt,undefined);assert.equal(delivered.canEdit,false);
+   assert.equal((await call('host',`/message/${seq}`,{text:'Not mine'},'PATCH')).status,403);
+   assert.equal((await call('stranger',`/message/${seq}`,{text:'Private'},'PATCH')).status,404);
+   clock.t+=1000;
+   await call('host','/message/seen',{ids:[seq]});
+   const seen=await(await call('guest',`/poll?message=${senderPoll.messageCursor}`)).json();assert.ok(seen.messages.find(item=>item.seq===seq).seenAt);
+   const beforeEdit=await(await call('host','/poll')).json();
+   await call('guest','/message',{text:'A newer message'});
+   const edit=await(await call('guest',`/message/${seq}`,{text:'Corrected text'},'PATCH')).json();
+   assert.equal(edit.item.seq,seq);assert.ok(edit.item.editedAt);assert.equal(edit.item.text,'Corrected text');
+   const updates=await(await call('host',`/poll?message=${beforeEdit.messageCursor}`)).json();assert.equal(updates.messages.find(item=>item.seq===seq).text,'Corrected text');assert.ok(updates.messageCursor>=edit.item.revision);
+   assert.equal((await call('guest',`/message/${seq}`,{text:'  '},'PATCH')).status,400);
+   assert.equal((await call('guest','/message/999999',{text:'Missing'},'PATCH')).status,404);
+   assert.equal((await call('guest','/message/seen',{ids:['bad']})).status,400);
+   const own=await(await call('host','/message',{text:'Host only'})).json();
+   assert.equal((await call('host2',`/message/${own.item.seq}`,{text:'Other host'},'PATCH')).status,403);
+   await call('host','/message/seen',{ids:[own.item.seq]});
+   assert.equal((await(await call('host','/poll')).json()).messages.find(item=>item.seq===own.item.seq).seenAt,undefined);
+  }
  }finally{app.close();}
 });

@@ -199,25 +199,5 @@
     ],
     "isActive": true,
     "sortOrder": 4
-  },
-  {
-    "id": "corporate",
-    "kind": "service",
-    "name": "Corporate Events",
-    "nameAr": "فعاليات الشركات",
-    "bookingType": "other",
-    "description": "Audio, projection, MC and full production.",
-    "descriptionAr": "صوت وعرض وتقديم وإنتاج كامل كعرض واحد متكامل.",
-    "imageUrl": "",
-    "category": "corporate",
-    "priceId": "service-corporate",
-    "equipmentIds": [
-      "shure-mics",
-      "soundcraft",
-      "projector",
-      "led-screen"
-    ],
-    "isActive": false,
-    "sortOrder": 5
   }
 ]

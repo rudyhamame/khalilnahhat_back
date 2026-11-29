@@ -176,6 +176,9 @@ export function normalizeEventOrder(input) {
     if(typeof decision==='boolean')order.services=decision?[...new Set([...order.services,id])]:order.services.filter(value=>value!==id);
     else if(order.services.includes(id))order.music[key]=true;
   }
+  // Equipment Rental is a real service too: its decision (rental.requested) and the services list agree.
+  if(order.rental.requested===true||(order.rental.requested==null&&order.equipment.length>0))order.services=[...new Set([...order.services,'rental'])];
+  else order.services=order.services.filter(value=>value!=='rental');
   order.event.venue.country='Canada';
   return order;
 }
@@ -234,6 +237,7 @@ export function updateOrderField(order,path,value,{ai=false}={}) {
     if(value.includes('mc'))next.music.mcRequested=true;
     else if(order.services?.includes('mc'))next.music.mcRequested=false;
   }
+  if(path==='rental.requested'&&typeof value==='boolean')next.services=value?[...new Set([...(next.services||[]),'rental'])]:(next.services||[]).filter(id=>id!=='rental');
   if(path==='music.mcRequested'&&typeof value==='boolean'){
     next.services=value?[...new Set([...(next.services||[]),'mc'])]:(next.services||[]).filter(id=>id!=='mc');
   }

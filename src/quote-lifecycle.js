@@ -172,6 +172,8 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     for(const {path,value} of servicePatches){if(path==='services'){next.services=value||[];next.music={...next.music,djRequested:(value||[]).includes('dj'),mcRequested:(value||[]).includes('mc')};}else if(SERVICE_CHOICES.has(path)){const id=SERVICE_CHOICES.get(path);next.music={...next.music,[path.split('.')[1]]:value};next.services=value===true?[...new Set([...(next.services||[]),id])]:(next.services||[]).filter(service=>service!==id);}}
     if(rentalDisabled){next.equipment=[];next.services=(next.services||[]).filter(id=>['dj','mc'].includes(id));}
     if (equipmentItems) next.rental = {...next.rental,requested:equipmentItems.length>0};
+    // Equipment Rental is a real service: it is in the services list exactly while the rental question is answered yes.
+    next.services = next.rental?.requested===true ? [...new Set([...(next.services||[]),'rental'])] : (next.services||[]).filter(id=>id!=='rental');
     next.event.venue.country='Canada';
     const errors = eventOrder.validateEventOrder(next);
     if (errors.length) return res.status(400).json({ message: 'That change leaves the booking incomplete or invalid.', fields: errors });
@@ -198,9 +200,9 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
       sr.negotiationRevision = (sr.negotiationRevision||0)+1;
       if (!reset) sr.quoteRevision = (sr.quoteRevision||0)+1;
     }
-    if(servicePatches.length){
+    if(servicePatches.length||equipmentItems){
       sr.items=(sr.items||[]).filter(item=>!item.serviceId.startsWith('svc-')||['svc-dj','svc-mc','svc-rental','svc-general'].includes(item.serviceId)); // old equipment-group lines (svc-sound...) are not services
-      const ids=(rentalDisabled||patches.some(patch=>patch.path==='services'))?eventOrder.fields.find(field=>field.key==='services').options:[...SERVICE_CHOICES.values()];
+      const ids=(rentalDisabled||equipmentItems||patches.some(patch=>patch.path==='services'||patch.path==='rental.requested'))?eventOrder.fields.find(field=>field.key==='services').options:[...SERVICE_CHOICES.values()];
       for(const id of ids){const serviceId=`svc-${id}`;
         if(!(next.services||[]).includes(id))sr.items=(sr.items||[]).filter(item=>item.serviceId!==serviceId);
         else if(!(sr.items||[]).some(item=>item.serviceId===serviceId))sr.items=[...(sr.items||[]),{serviceId,name:eventOrder.optionName('services',id),category:'service',quantity:1,unitPrice:null}];

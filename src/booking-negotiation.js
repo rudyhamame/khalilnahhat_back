@@ -39,6 +39,52 @@ function normalizeOffer(lines,catalog,currentItems=[]){
 }
 function registerBookingNegotiation(app,{requireAuth,Model=ServiceRequest,serialize,loadCatalog=loadNegotiationCatalog}){
  app.get('/api/service-requests/negotiation-catalog',requireAuth,async(_req,res)=>res.set('Cache-Control','no-store').json({items:(await loadCatalog()).items}));
+ // The administrator replies to the client's offer: the reply is saved on that offer and shows in the client's offer review.
+ app.post('/api/service-requests/:id/negotiation/reply',requireAuth,async(req,res)=>{
+  if(!require('./admin-role').isAdminUser(req.authUser))return res.status(403).json({message:'Admins only.'});
+  const message=typeof req.body?.message==='string'?req.body.message.trim().slice(0,1000):'';
+  if(!message)return res.status(400).json({message:'Write a reply first.'});
+  const sr=await Model.findOne({externalId:req.params.id});
+  if(!sr||!sr.negotiation)return res.status(404).json({message:'There is no client offer to reply to.'});
+  const reply={message,at:new Date()};
+  sr.negotiation={...(sr.negotiation.toObject?sr.negotiation.toObject():sr.negotiation),reply};
+  sr.negotiationHistory=(sr.negotiationHistory||[]).map(entry=>entry.revision===sr.negotiation.revision?{...(entry.toObject?entry.toObject():entry),reply}:entry);
+  sr.markModified?.('negotiation');sr.markModified?.('negotiationHistory');
+  try{await sr.save();}catch(error){if(error.name==='VersionError')return res.status(409).json({message:'The booking changed. Reload and try again.'});throw error;}
+  return res.json({item:serialize(sr,true)});
+ });
+ // The administrator's reply to each item of the client's offer: a price per item (a column of the offer table). The client's own offer is never changed.
+ app.post('/api/service-requests/:id/negotiation/edit',requireAuth,async(req,res)=>{
+  if(!require('./admin-role').isAdminUser(req.authUser))return res.status(403).json({message:'Admins only.'});
+  const {z}=require('zod');
+  const parsed=z.object({items:z.array(z.object({serviceId:z.string().trim().min(1),unitPrice:z.coerce.number().min(0).max(1000000)})).min(1)}).safeParse(req.body||{});
+  if(!parsed.success)return res.status(400).json({message:'Enter a valid price for every item you reply to.'});
+  const sr=await Model.findOne({externalId:req.params.id});
+  if(!sr||!sr.negotiation||sr.negotiation.resolvedAt)return res.status(404).json({message:'There is no open client offer to reply to.'});
+  const current=sr.negotiation.toObject?sr.negotiation.toObject():sr.negotiation,known=new Set(current.items.map(item=>item.serviceId));
+  if(parsed.data.items.some(item=>!known.has(item.serviceId)||item.serviceId==='svc-rental'))return res.status(400).json({message:'Reply only to the items of the offer. Equipment Rental is the sum of the equipment.'});
+  const teamPrices=Object.fromEntries(parsed.data.items.map(item=>[item.serviceId,item.unitPrice])),teamRepliedAt=new Date();
+  sr.negotiation={...current,teamPrices,teamRepliedAt};
+  sr.negotiationHistory=(sr.negotiationHistory||[]).map(entry=>entry.revision===current.revision?{...(entry.toObject?entry.toObject():entry),teamPrices,teamRepliedAt}:entry);
+  sr.markModified?.('negotiation');sr.markModified?.('negotiationHistory');
+  try{await sr.save();}catch(error){if(error.name==='VersionError')return res.status(409).json({message:'The booking changed. Reload and try again.'});throw error;}
+  return res.json({item:serialize(sr,true)});
+ });
+ // The administrator refuses the client's offer: the quote stays as it was published and the client can send a new offer or accept it.
+ app.post('/api/service-requests/:id/negotiation/refuse',requireAuth,async(req,res)=>{
+  if(!require('./admin-role').isAdminUser(req.authUser))return res.status(403).json({message:'Admins only.'});
+  const message=typeof req.body?.message==='string'?req.body.message.trim().slice(0,1000):'';
+  const sr=await Model.findOne({externalId:req.params.id});
+  if(!sr||!sr.negotiation||sr.negotiation.resolvedAt)return res.status(404).json({message:'There is no open client offer to refuse.'});
+  const at=new Date(),current=sr.negotiation.toObject?sr.negotiation.toObject():sr.negotiation;
+  const refused={...current,resolvedAt:at,refused:true,...(message?{reply:{message,at}}:{})};
+  sr.negotiation=refused;
+  sr.negotiationHistory=(sr.negotiationHistory||[]).map(entry=>entry.revision===refused.revision?{...(entry.toObject?entry.toObject():entry),resolvedAt:at,refused:true,...(message?{reply:{message,at}}:{})}:entry);
+  if(sr.status===journey.STATUS.CHANGES_REQUESTED){sr.status=journey.STATUS.QUOTED;sr.changeRequestedAt=null;} // the published quote stands
+  sr.markModified?.('negotiation');sr.markModified?.('negotiationHistory');
+  try{await sr.save();}catch(error){if(error.name==='VersionError')return res.status(409).json({message:'The booking changed. Reload and try again.'});throw error;}
+  return res.json({item:serialize(sr,true)});
+ });
  app.post('/api/service-requests/:id/negotiation',requireAuth,async(req,res)=>{
   const parsed=proposalSchema.safeParse(req.body);
   if(!parsed.success)return res.status(400).json({message:'Enter valid quantities and offered prices for at least one service or equipment item.'});

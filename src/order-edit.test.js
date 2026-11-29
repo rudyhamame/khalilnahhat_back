@@ -46,3 +46,12 @@ test('client-step-back: the client undoes their acceptance, a best-offer request
  sr={...mk(),status:'cancelled',declinedBy:'admin',cancelledFromStatus:'quoted'};r=await run({to:'restore'});assert.equal(r.code,409); // only the client's own cancellation
  sr=mk();r=await run({to:'quote'},'someone-else');assert.equal(r.code,404);
 });
+
+test('DJ and MC choices are editable and keep quote items and services synchronized',async()=>{
+ sr=mk();sr.order.services=['dj'];sr.items=[{serviceId:'svc-dj',quantity:1,unitPrice:400}];
+ let r=await call({path:'music.djRequested',value:false});assert.equal(r.body.code,'RESET_REQUIRED');assert.equal(sr.order.music.djRequested,true);
+ r=await call({path:'music.djRequested',value:false,acknowledgeReset:true});assert.equal(r.code,200,JSON.stringify(r.body));assert.equal(sr.order.music.djRequested,false);assert.deepEqual(sr.order.services,[]);assert.deepEqual(sr.items,[]);
+ r=await call({path:'music.djRequested',value:true});assert.equal(r.code,200,JSON.stringify(r.body));assert.deepEqual(sr.order.services,['dj']);assert.equal(sr.items[0].serviceId,'svc-dj');assert.equal(sr.items[0].unitPrice,null);
+ r=await call({path:'music.mcRequested',value:true});assert.equal(r.code,200,JSON.stringify(r.body));assert.ok(sr.order.services.includes('mc'));assert.ok(sr.items.some(item=>item.serviceId==='svc-mc'));
+ sr=mk();sr.payments=[{voided:false}];r=await call({path:'music.djRequested',value:false,acknowledgeReset:true});assert.equal(r.code,409);assert.equal(sr.order.music.djRequested,true);
+});

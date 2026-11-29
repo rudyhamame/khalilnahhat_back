@@ -73,6 +73,7 @@ export function referenceLinkRequest(order,message,{context=''}={}){
 }
 
 export function decodePatchValue(field,value){
+ if(field?.key==='event.venue.country')return 'Canada';
  if(typeof value==='string'&&(value==='null'||['number','coordinate','boolean','multi','links','songs','tags','pairs','attachments','equipment'].includes(field.type))){try{const parsed=JSON.parse(value);return field.type==='equipment'?tidyEquipment(parsed):parsed;}catch{return undefined;}}
  return field.type==='equipment'?tidyEquipment(value):value;
 }
@@ -96,6 +97,7 @@ export function createEventOrder() {
   const order={schemaVersion:contract.version,source:'manual',accountDetailsImported:false};
   for(const field of fields)put(order,field.key,['multi','links','songs','tags','pairs','attachments'].includes(field.type)?[]:null);
   order.event.timezone=contract.timezone;
+  order.event.venue.country='Canada';
   order.equipment=[];
   // This belongs to the confirmed-booking workflow, not the quote questionnaire.
   order.planning={phase:'after_confirmation',brideName:null,groomName:null,timeline:null,partyEntrances:null,entranceSongs:null,firstDance:null,parentDances:null,dinnerMusic:null,cakeCutting:null,announcements:null,mustPlay:null,doNotPlay:null,musicUploads:[],specialRequests:null};
@@ -104,6 +106,7 @@ export function createEventOrder() {
 // The most a client may attach to one booking: 10 inspiration photos and 5 event documents.
 const ATTACHMENT_LIMITS={'references.photos':10,'references.files':5};
 export function validValue(field, value) {
+  if(field.key==='event.venue.country')return value==='Canada';
   if(field.key==='music.favouriteSongs')return validFavouriteSongs(value);
   if(field.type==='equipment')return Array.isArray(value)&&value.length<=100&&new Set(value.map(item=>item?.id)).size===value.length&&value.every(item=>item&&typeof item.id==='string'&&/^[a-z0-9-]+$/.test(item.id)&&item.id.length<=160&&Number.isSafeInteger(item.quantity)&&item.quantity>0&&item.quantity<=10000);
   // Ordered suggested songs: [{phase,song}], e.g. an intro song, then an outro song.
@@ -170,6 +173,7 @@ export function normalizeEventOrder(input) {
     if(typeof decision==='boolean')order.services=decision?[...new Set([...order.services,id])]:order.services.filter(value=>value!==id);
     else if(order.services.includes(id))order.music[key]=true;
   }
+  order.event.venue.country='Canada';
   return order;
 }
 // Contract fields marked locked:"account" belong to the signed-in account (name, email, phone, company). A booking shows them but never edits them:
@@ -212,7 +216,7 @@ export function applyDraftAccountProfile(order,user){
 // only a real venue selection may write it. Account fields stay account-owned.
 export function isAiEditableField(path){
  const field=aiFields.find(item=>item.key===path);
- return Boolean(field&&!field.manualOnly&&!isLockedField(path));
+ return Boolean(field&&path!=='event.venue.country'&&!field.manualOnly&&!isLockedField(path));
 }
 export function updateOrderField(order,path,value,{ai=false}={}) {
   if(isLockedField(path)||(ai&&!isAiEditableField(path)))return order;

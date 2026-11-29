@@ -100,7 +100,8 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
   // send the booking back for a new availability check and withdraw the quote, only after the client acknowledges it; they are refused once a payment exists.
   // Rental quantities are saved here too, with catalog validation and a fresh availability check.
   const eventOrder = require('./event-order');
-  const PRICED = new Set(['services', 'equipment', 'music.djRequested', 'music.mcRequested', 'rental.requested']);
+  const PRICED = new Set(['services', 'equipment', 'rental.requested']);
+  const SERVICE_CHOICES = new Map([['music.djRequested','dj'],['music.mcRequested','mc']]);
   const READ_ONLY = new Set(['customer.email', 'event.venue.latitude', 'event.venue.longitude', 'event.venue.source', 'event.venue.sourceId', 'event.venue.sourceAttribution']);
   const AFFECTS_AVAILABILITY = path => /^event\.(type|title|date|startTime|endTime|guestCount|venue\.|setup\.)/.test(path);
   // One handler for both: the owner edits their own booking; an administrator edits any booking from the admin Booking pages.
@@ -115,6 +116,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     if (!sr) return notFound(res);
     if (!sr.order || sr.status === STATUS.CANCELLED) return res.status(409).json({ message: 'This booking can no longer be edited.' });
     for(const {path,value} of patches){
+      if(path==='event.venue.country')return res.status(400).json({message:'The country is fixed to Canada.'});
       const field = (path === 'equipment' ? eventOrder.aiFields : eventOrder.fields).find(item => item.key === path);
       if (!field || READ_ONLY.has(path) || path.startsWith('customer.')) return res.status(400).json({ message: 'Personal info comes from your account. Change it in your account, not in the booking.' });
       if (PRICED.has(path) && path !== 'equipment') return res.status(400).json({ message: 'Use "Request changes" to change your services or equipment.' });
@@ -122,8 +124,10 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     }
     if (parsed.data.quoteRevision !== undefined && parsed.data.quoteRevision !== (sr.quoteRevision || 0)) return res.status(409).json({ message: 'The booking changed. Reload before editing.' });
     const availability = require('./booking-availability'), previous = availability.availabilityFor(sr);
-    const affectsAvailability = patches.some(({path})=>AFFECTS_AVAILABILITY(path)||path==='equipment');
+    const affectsAvailability = patches.some(({path})=>AFFECTS_AVAILABILITY(path)||path==='equipment'||SERVICE_CHOICES.has(path));
     const equipmentPatch=patches.find(patch=>patch.path==='equipment');
+    const servicePatches=patches.filter(patch=>SERVICE_CHOICES.has(patch.path));
+    if(servicePatches.length&&(journey.rule(sr.status).isBooked||sr.status===STATUS.ACCEPTED))return res.status(409).json({message:'Contact us to change services after accepting the quote.'});
     // Any client edit of a booking the team already acted on sends it back to the administrator for approval (not once it is booked).
     const reset = (affectsAvailability || (!admin && !journey.rule(sr.status).isBooked)) && (previous.informedAt || journey.rule(sr.status).showsPrices);
     if (affectsAvailability && (sr.payments || []).some(p => !p.voided)) return res.status(409).json({ message: 'This detail changes your date, venue or event. Contact us to change it after a payment.' });
@@ -146,7 +150,9 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
       // Address metadata can only be set together with a searched venue.
       if (path === 'event.venue.name' && place) { for (const k of ['address', 'city', 'postalCode', 'country', 'source', 'sourceId', 'sourceAttribution']) if (typeof place[k] === 'string') target[k] = (k === 'postalCode' ? place[k].toUpperCase() : place[k]).slice(0, 240); for (const k of ['latitude', 'longitude']) if (Number.isFinite(place[k])) target[k] = place[k]; }
     }
+    for(const {path,value} of servicePatches){const id=SERVICE_CHOICES.get(path);next.services=value===true?[...new Set([...(next.services||[]),id])]:(next.services||[]).filter(service=>service!==id);}
     if (equipmentItems) next.rental = {...next.rental,requested:equipmentItems.length>0};
+    next.event.venue.country='Canada';
     const errors = eventOrder.validateEventOrder(next);
     if (errors.length) return res.status(400).json({ message: 'That change leaves the booking incomplete or invalid.', fields: errors });
     const legacy = require('./quote-validation').eventSchema.safeParse(eventOrder.orderToLegacy(next));
@@ -168,6 +174,12 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
       if (sr.negotiation && !sr.negotiation.resolvedAt) sr.negotiation = {...(sr.negotiation.toObject ? sr.negotiation.toObject() : sr.negotiation),resolvedAt:new Date(),withdrawn:true};
       sr.negotiationRevision = (sr.negotiationRevision||0)+1;
       if (!reset) sr.quoteRevision = (sr.quoteRevision||0)+1;
+    }
+    if(servicePatches.length){
+      for(const {path,value} of servicePatches){const id=SERVICE_CHOICES.get(path),serviceId=`svc-${id}`;
+        if(value!==true)sr.items=(sr.items||[]).filter(item=>item.serviceId!==serviceId);
+        else if(!(sr.items||[]).some(item=>item.serviceId===serviceId))sr.items=[...(sr.items||[]),{serviceId,name:eventOrder.optionName('services',id),category:'service',quantity:1,unitPrice:null}];
+      }
     }
     if(parsed.data.patches&&!reset&&!equipmentItems)sr.quoteRevision=(sr.quoteRevision||0)+1;
     sr.order = next; sr.event = legacy.data; sr.modifiedAt = new Date();

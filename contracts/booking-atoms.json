@@ -700,7 +700,10 @@
             "required": true,
             "private": true,
             "short": "Country",
-            "shortAr": "الدولة"
+            "shortAr": "الدولة",
+            "options": [
+              "Canada"
+            ]
           },
           {
             "key": "event.venue.addressDetails",

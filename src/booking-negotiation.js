@@ -14,6 +14,7 @@ async function loadNegotiationCatalog(){
  const [services,equipment,prices]=await Promise.all([require('./setup-catalog').list(),Equipment.find({isActive:true}).lean(),ServicePrice.find({isActive:true}).lean()]);
  const priceMap=new Map(prices.map(row=>[row.serviceId,row]));
  const items=services.filter(row=>row.kind==='service'&&['dj','mc'].includes(row.id)).map(row=>({serviceId:`svc-${row.id}`,name:row.name,category:'service',minQuantity:1,unitPrice:priceMap.has(row.priceId)?Number(priceMap.get(row.priceId).amountCents)/100:null}));
+if(!items.some(row=>row.serviceId==='svc-rental'))items.push({serviceId:'svc-rental',name:'Equipment rental',category:'service',minQuantity:1,unitPrice:priceMap.has('service-rental')?Number(priceMap.get('service-rental').amountCents)/100:null});
  items.push(...equipment.map(row=>({serviceId:row.slug,name:row.name,category:row.category,minQuantity:row.minQuantity||1,unitPrice:priceMap.has(row.slug)?Number(priceMap.get(row.slug).amountCents)/100:Number.isFinite(row.priceCents)?row.priceCents/100:null})));
  return {items,equipment};
 }

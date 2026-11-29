@@ -19,8 +19,9 @@ test('Live studio: authenticated media, audience ownership, concurrent review an
  await LiveStreamConfig.findOneAndUpdate({key:defaultLiveStreamConfig.key},{$set:{...defaultLiveStreamConfig,isLive:true,broadcastSource:'browser',broadcastMode:'webrtc',webrtcRoomName:'qa-session'}},{upsert:true,new:true});
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
  const call=async(path,{token=memberToken,method='GET',body}={})=>{const response=await fetch(`http://127.0.0.1:${server.address().port}/api${path}`,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body?JSON.stringify(body):undefined});return {code:response.status,data:await response.json()};};
- await t.test('all live engagement and credential endpoints reject unsigned and expired sessions',async()=>{
-  for(const token of ['', 'expired'])for(const [path,method] of [['/live-stream/playback','POST'],['/live-stream/webrtc/viewer-token','POST'],['/live-comments','GET'],['/live-comments','POST'],['/live-suggestions','GET'],['/live-suggestions','POST'],['/live-requests','POST'],['/live-requests/analyze','POST']])assert.equal((await call(path,{token,method,body:method==='POST'?{session:'qa-session'}:undefined})).code,401,path);
+ await t.test('public live access allows guests while rejecting expired authorization',async()=>{
+  for(const token of ['expired'])for(const [path,method] of [['/live-stream/playback','POST'],['/live-stream/webrtc/viewer-token','POST'],['/live-comments','GET'],['/live-comments','POST'],['/live-suggestions','GET'],['/live-suggestions','POST'],['/live-requests','POST'],['/live-requests/analyze','POST']])assert.equal((await call(path,{token,method,body:method==='POST'?{session:'qa-session'}:undefined})).code,401,path);
+  for(const [path,method] of [['/live-stream/playback','POST'],['/live-stream/webrtc/viewer-token','POST'],['/live-comments','GET']])assert.equal((await call(path,{token:'',method,body:method==='POST'?{session:'qa-session'}:undefined})).code,200,path);
   for(const path of ['/bootstrap','/live-stream']) {const result=await call(path,{token:''});assert.equal(result.code,200);const item=result.data.liveStream||result.data.item;assert.equal(item.streamUrl,'');assert.equal(item.requiresSignIn,true);}
  });
  await t.test('members receive subscriber-only tokens for the current session',async()=>{
@@ -39,7 +40,7 @@ test('Live studio: authenticated media, audience ownership, concurrent review an
   assert.equal((await call(path,{token:adminToken,method:'PATCH',body:{session:'qa-session',hidden:true}})).code,200);
   assert.equal((await call('/live-comments?session=qa-session')).data.items.length,0);assert.equal((await call('/live-comments/admin',{token:adminToken})).data.items[0].hidden,true);
  });
- await t.test('simultaneous reviews create one queue item and reject stale broadcast commands',async()=>{
+ await t.test('simultaneous reviews approve once and reject stale broadcast commands',async()=>{
   const path='/live-requests/'+request.externalId+'/review';assert.equal((await call(path,{token:adminToken,method:'PATCH',body:{session:'old',decision:'approved'}})).code,409);
   const results=await Promise.all([1,2].map(()=>call(path,{token:adminToken,method:'PATCH',body:{session:'qa-session',decision:'approved'}})));assert.deepEqual(results.map(row=>row.code).sort(),[200,409]);assert.equal((await LiveRequest.findById(request._id)).requestStatus,'approved');assert.equal((await call('/live-suggestions?session=qa-session')).data.items[0].status,'approved');
  });

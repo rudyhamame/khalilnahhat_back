@@ -17,7 +17,7 @@ test('client order-edit: safe edits apply, availability edits need acknowledgeme
  r=await call({path:'additional.notes',value:'hello',acknowledgeReset:true});assert.equal(r.code,200,JSON.stringify(r.body));assert.equal(sr.order.additional.notes,'hello');assert.equal(sr.status,'pending');assert.ok(sr.modifiedAt);
  sr=mk();r=await call({path:'event.date',value:'2099-02-02'});assert.equal(r.code,409);assert.equal(r.body.code,'RESET_REQUIRED');
  r=await call({path:'event.date',value:'2099-02-02',acknowledgeReset:true});assert.equal(r.code,200,JSON.stringify(r.body));assert.equal(sr.status,'pending');assert.equal(sr.quoteRevision,3);assert.equal(sr.availabilityAcceptedAt,null);
- sr=mk();r=await call({path:'services',value:['dj']});assert.equal(r.code,400);
+ sr=mk();r=await call({path:'services',value:['unknown']});assert.equal(r.code,400);
  sr=mk();r=await call({path:'customer.firstName',value:'Z'});assert.equal(r.code,400);assert.equal(sr.order.customer.firstName,'A');
  sr=mk();sr.payments=[{voided:false}];r=await call({path:'event.guestCount',value:60,acknowledgeReset:true});assert.equal(r.code,409);
 });
@@ -54,4 +54,13 @@ test('DJ and MC choices are editable and keep quote items and services synchroni
  r=await call({path:'music.djRequested',value:true});assert.equal(r.code,200,JSON.stringify(r.body));assert.deepEqual(sr.order.services,['dj']);assert.equal(sr.items[0].serviceId,'svc-dj');assert.equal(sr.items[0].unitPrice,null);
  r=await call({path:'music.mcRequested',value:true});assert.equal(r.code,200,JSON.stringify(r.body));assert.ok(sr.order.services.includes('mc'));assert.ok(sr.items.some(item=>item.serviceId==='svc-mc'));
  sr=mk();sr.payments=[{voided:false}];r=await call({path:'music.djRequested',value:false,acknowledgeReset:true});assert.equal(r.code,409);assert.equal(sr.order.music.djRequested,true);
+});
+test('service selections and rental decisions can be edited in the booking',async()=>{
+ sr=mk();sr.order.services=['dj','sound'];sr.order.rental.requested=true;sr.order.equipment=[{id:'speaker',quantity:1}];sr.items=[{serviceId:'svc-dj',quantity:1},{serviceId:'svc-sound',quantity:1},{serviceId:'speaker',quantity:1}];
+ let r=await call({path:'rental.requested',value:false,acknowledgeReset:true});assert.equal(r.code,200,JSON.stringify(r.body));assert.deepEqual(sr.order.equipment,[]);assert.deepEqual(sr.order.services,['dj']);assert.deepEqual(sr.items.map(item=>item.serviceId),['svc-dj']);
+ r=await call({path:'services',value:['mc']});assert.equal(r.code,200,JSON.stringify(r.body));assert.equal(sr.order.music.djRequested,false);assert.equal(sr.order.music.mcRequested,true);assert.deepEqual(sr.items.map(item=>item.serviceId),['svc-mc']);
+});
+test('batched service and DJ choices retain the last explicit choice consistently',async()=>{
+ sr=mk();const r=await call({patches:[{path:'services',value:['dj','mc']},{path:'music.djRequested',value:false}],quoteRevision:2,acknowledgeReset:true});
+ assert.equal(r.code,200,JSON.stringify(r.body));assert.deepEqual(sr.order.services,['mc']);assert.equal(sr.order.music.djRequested,false);assert.equal(sr.order.music.mcRequested,true);assert.deepEqual(sr.items.map(item=>item.serviceId),['svc-mc']);
 });

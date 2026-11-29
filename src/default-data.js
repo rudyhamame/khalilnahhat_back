@@ -14,7 +14,6 @@ const defaultLiveStreamConfig = {
   streamUrl: '',
   posterImage: '',
   statusLabel: 'Offline until Khalil goes live from the studio.',
-  activeSessionId: '',
   muxLiveStreamId: '',
   muxPlaybackId: '',
   muxStreamKey: '',

@@ -253,7 +253,6 @@ const liveStreamConfigSchema = z.object({
   streamUrl: z.string().trim().default(''),
   posterImage: z.string().trim().default(''),
   statusLabel: z.string().trim().default(''),
-  activeSessionId: z.string().trim().default(''),
 });
 
 
@@ -486,7 +485,6 @@ function serializeLiveStreamConfig(config) {
     posterImage: config?.posterImage || '',
     // OBS broadcasting is discontinued: a label saved before that ("…next OBS stream") falls back to the current default.
     statusLabel: (config?.statusLabel && !/\bOBS\b/i.test(config.statusLabel)) ? config.statusLabel : defaultLiveStreamConfig.statusLabel,
-    activeSessionId: config?.activeSessionId || '',
     webrtcRoomName: config?.webrtcRoomName || '',
     broadcastMode: config?.broadcastMode || defaultLiveStreamConfig.broadcastMode,
     broadcastSource: config?.broadcastSource || '',

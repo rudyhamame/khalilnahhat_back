@@ -22,7 +22,7 @@ test('real API preserves each broadcast metadata in MongoDB and does not dedupli
  await Promise.all([User,LiveRequest,LiveStreamConfig].map(Model=>Model.init()));
  const admin=await User.create({username:ADMIN_USERNAME,email:'metadata@example.invalid',firstName:'Metadata',lastName:'QA',phoneNumber:'000',passwordHash:await hashPassword('Isolated-test-only-2026'),isAdmin:true});
  const token=await require('../src/account-sessions').issueSession(admin,{headers:{}},require('../src/admin-role').isAdminUser);
- await LiveStreamConfig.create({...defaultLiveStreamConfig,isLive:true,broadcastMode:'webrtc',broadcastSource:'browser',webrtcRoomName:'metadata-a'});
+ await LiveStreamConfig.findOneAndUpdate({key:defaultLiveStreamConfig.key},{$set:{...defaultLiveStreamConfig,isLive:true,broadcastMode:'webrtc',broadcastSource:'browser',webrtcRoomName:'metadata-a'}},{upsert:true});
  const recording=await LiveRecording.create({roomName:'metadata-a',title:'First live'});
  const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
  const call=async(url,method='GET',body)=>{const response=await fetch(`http://127.0.0.1:${server.address().port}/api${url}`,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});return {code:response.status,data:await response.json()};};

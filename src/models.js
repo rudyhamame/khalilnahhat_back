@@ -202,7 +202,6 @@ const liveStreamConfigSchema = new mongoose.Schema(
     streamUrl: { type: String, default: '', trim: true },
     posterImage: { type: String, default: '', trim: true },
     statusLabel: { type: String, default: '', trim: true },
-    activeSessionId: { type: String, default: '', trim: true },
     muxLiveStreamId: { type: String, default: '', trim: true },
     muxPlaybackId: { type: String, default: '', trim: true },
     muxStreamKey: { type: String, default: '', trim: true },

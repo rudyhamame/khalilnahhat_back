@@ -48,7 +48,7 @@ function registerMeetingRoom(app, { requireAuth, Meeting, Booking, env = process
         if(!meeting||meeting.status!=='booked'||meeting.mode!=='online'||String(meeting.bookedBy)!==String(user._id)||!meeting.clientJoinedAt){res.status(404).json({message:'Meeting not found.'});return null;}
       }else meeting.clientJoinedAt=joinedAt;
     }
-    return { meeting, role: admin ? 'host' : 'guest', name: admin ? 'Khalil' : (user.firstName || meeting.bookedByName || 'Client') };
+    return { meeting, appointment: { start: meeting.start, durationMin: meeting.durationMin }, role: admin ? 'host' : 'guest', name: admin ? 'Khalil' : (user.firstName || meeting.bookedByName || 'Client') };
   }
   const other = role => (role === 'host' ? 'guest' : 'host');
   const messageView=(item,user)=>{const {senderId,...view}=item;return {...view,canEdit:senderId===String(user._id)};};
@@ -94,12 +94,17 @@ function registerMeetingRoom(app, { requireAuth, Meeting, Booking, env = process
     const ctx = await access(req, res); if (!ctx) return;
     const { type, data } = req.body || {};
     if (!['offer', 'answer', 'candidate', 'hangup', 'decline'].includes(type)) return res.status(400).json({ message: 'Invalid signal.' });
-    if (type === 'offer' && ctx.role === 'host' && !data?.renegotiate && ctx.appointment && new Date(ctx.appointment.start).getTime() + (ctx.appointment.durationMin || 30) * 60000 < now()) return res.status(409).json({ message: 'The appointment has ended, so a call can no longer be started.' });
+    // Only the administrator starts calls. A client may send an offer only to renegotiate a call that is already established (for example to open their camera).
+    const callRoom = roomOf(roomKey(req));
+    if (type === 'offer' && ctx.role !== 'host' && !(data?.renegotiate && callRoom.callActive)) return res.status(403).json({ message: 'Only Khalil can start a call.' });
+    // The administrator can start a call only during an active appointment: from 30 minutes before it starts until it ends.
+    if (type === 'offer' && ctx.role === 'host' && !data?.renegotiate) { const a = ctx.appointment, t = now(), begins = a ? new Date(a.start).getTime() - 30 * 60000 : Infinity, ends = a ? new Date(a.start).getTime() + (a.durationMin || 30) * 60000 : -Infinity; if (t < begins || t > ends) return res.status(409).json({ message: 'You can only call a client during an active appointment.' }); }
     const size = JSON.stringify(data ?? null).length;
     if (size > 20000) return res.status(413).json({ message: 'Signal too large.' });
     const room = roomOf(roomKey(req)), queue = room.signals[other(ctx.role)];
     queue.push({ seq: ++room.seq, type, data: data ?? null });
     // Who is being rung: set by an offer, cleared once it is answered, declined or hung up (the admin's incoming-call check reads this).
+    if (type === 'answer') room.callActive = true; else if (type === 'hangup' || type === 'decline') room.callActive = false;
     if (type === 'offer') room.ringing = { from: ctx.role, kind: data?.kind === 'video' ? 'video' : 'voice', at: now() }; else if (['answer', 'hangup', 'decline'].includes(type)) room.ringing = null; // candidates follow an offer and must not stop the ringing
     if (queue.length > MAX_SIGNALS) queue.splice(0, queue.length - MAX_SIGNALS);
     res.json({ ok: true });

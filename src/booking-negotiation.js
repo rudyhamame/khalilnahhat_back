@@ -53,6 +53,28 @@ function registerBookingNegotiation(app,{requireAuth,Model=ServiceRequest,serial
   try{await sr.save();}catch(error){if(error.name==='VersionError')return res.status(409).json({message:'The booking changed. Reload and try again.'});throw error;}
   return res.json({item:serialize(sr,true)});
  });
+ // The administrator accepts the client's offer: the offered selection and prices become the published quote (a new quote revision), and the client is told.
+ app.post('/api/service-requests/:id/negotiation/accept',requireAuth,async(req,res)=>{
+  if(!require('./admin-role').isAdminUser(req.authUser))return res.status(403).json({message:'Admins only.'});
+  const sr=await Model.findOne({externalId:req.params.id});
+  if(!sr||!sr.negotiation||sr.negotiation.resolvedAt)return res.status(404).json({message:'There is no open client offer to accept.'});
+  if(!journey.rule(sr.status).repriceable)return res.status(409).json({message:'This booking can no longer be repriced.'});
+  const offer=sr.negotiation.toObject?sr.negotiation.toObject():sr.negotiation,at=new Date();
+  sr.items=offer.items.map(item=>({serviceId:item.serviceId,name:item.name,category:item.category,quantity:item.quantity,unitPrice:item.unitPrice}));
+  syncOrderSelection(sr);
+  sr.items.forEach((item,index)=>{item.unitPrice=offer.items[index].unitPrice;});
+  sr.status=journey.STATUS.QUOTED;sr.changeRequestedAt=null;sr.reminderSentAt=null;
+  sr.quoteRevision=(sr.quoteRevision||0)+1;
+  const accepted={...offer,resolvedAt:at,accepted:true};
+  sr.negotiation=accepted;
+  sr.negotiationHistory=(sr.negotiationHistory||[]).map(entry=>entry.revision===accepted.revision?{...(entry.toObject?entry.toObject():entry),resolvedAt:at,accepted:true}:entry);
+  require('./quote-totals').recordQuotePublication(sr,at);
+  sr.expiresAt=new Date(at.getTime()+(sr.validDays||7)*86400000);
+  sr.markModified?.('negotiation');sr.markModified?.('negotiationHistory');
+  try{await sr.save();}catch(error){if(error.name==='VersionError')return res.status(409).json({message:'The booking changed. Reload and try again.'});throw error;}
+  try{await require('./booking-events-mail').notifyBooking(sr,'booking-quote-updated');}catch(error){console.error('Failed to notify the client of the accepted offer:',error);}
+  return res.json({item:serialize(sr,true)});
+ });
  // The client declines the offer on the table (the quote as it stands). The booking is NOT cancelled: it stays open, the decline is recorded, and the client can still negotiate or accept.
  app.post('/api/service-requests/:id/decline-offer',requireAuth,async(req,res)=>{
   const sr=await Model.findOne({externalId:req.params.id,userId:req.authUser._id});

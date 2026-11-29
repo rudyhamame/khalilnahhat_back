@@ -38,13 +38,19 @@ async function sweepQuotes({notifications=notificationEmails,Model=ServiceReques
 // Permanently removes a booking, and with it everything the client sees of it. It also releases what the booking held: its date and
 // equipment (the confirmed-booking record) and any call booked for it. Uploaded files are cleaned up by the shared permanent-deletion path.
 // A booking with recorded payments is refused: void them first, so a financial record is never lost by accident.
-async function deleteBooking(sr, { EventBooking, Meeting, remove }, { includePayments = false } = {}) {
+async function deleteBooking(sr, { EventBooking, Meeting, remove, StoredFile, removeFile, removeOwnedData }, { includePayments = false } = {}) {
   // Recorded payments block a delete unless the administrator explicitly confirms deleting the booking together with them.
   if (!includePayments && (sr.payments || []).some((payment) => !payment.voided)) throw Object.assign(new Error('This booking has recorded payments. Void them first, then delete it.'), { status: 409, code: 'HAS_PAYMENTS' });
+  let fileCleanupPending=false;
+  if(StoredFile){
+    const files=await StoredFile.find({requestId:sr.externalId});
+    for(const file of files){const removed=await removeFile({_id:file._id,requestId:sr.externalId});if(!removed)throw Object.assign(new Error('A shared file changed while deleting the booking. Please retry.'),{status:409});fileCleanupPending ||= Boolean(removed.cloudinaryCleanupPending);}
+  }
   await EventBooking.deleteOne({ requestId: sr.externalId });
   await Meeting.updateMany({ bookingRequestId: sr.externalId }, { status: 'open', bookedBy: null, bookedByName: '', bookedByEmail: '', topic: '', bookingRequestId: null, callMethod: '', contactPhone: '', reminderSentAt: null });
+  if(removeOwnedData)await removeOwnedData(sr);
   const removed = await remove({ externalId: sr.externalId });
-  return { deleted: Boolean(removed), cloudinaryCleanupPending: Boolean(removed?.cloudinaryCleanupPending) };
+  return { deleted: Boolean(removed), cloudinaryCleanupPending: Boolean(removed?.cloudinaryCleanupPending)||fileCleanupPending };
 }
 
 function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Model = ServiceRequest, sendDecision = sendBookingDecision, sendRequested = sendBookingRequested, notify = notifyBooking, deleteRequest, loadEquipment = () => require('./equipment').Equipment.find({isActive:true}).lean() }) {
@@ -53,7 +59,8 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
   const own = (req, sr) => sr && String(sr.userId) === String(req.authUser._id);
   const removeBooking=deleteRequest||((sr,options)=>{
     const {EventBooking}=require('./payments'),{Meeting}=require('./meetings'),permanent=require('./permanent-deletion');
-    return deleteBooking(sr,{EventBooking,Meeting,remove:filter=>permanent.remove(Model,filter)},options);
+    const {StoredFile}=require('./mobile-admin');
+    return deleteBooking(sr,{EventBooking,Meeting,StoredFile,removeOwnedData:require('./booking-owned-data').removeBookingOwnedData,removeFile:filter=>permanent.remove(StoredFile,filter),remove:filter=>permanent.remove(Model,filter)},options);
   });
   app.post('/api/service-requests/:id/client-delete',requireAuth,async(req,res)=>{
     const sr=await find(req.params.id);
@@ -172,6 +179,9 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     if (!legacy.success) return res.status(400).json({ message: 'Event details failed validation.' });
     if(JSON.stringify(next)===JSON.stringify(sr.order.toObject ? sr.order.toObject() : sr.order))return res.json({item:serialize(sr,admin),reset:false});
     if (reset && !parsed.data.acknowledgeReset) return res.status(409).json({ code: 'RESET_REQUIRED', message: 'Submitting these changes sends your booking back for a new availability check and withdraws the current quote.' });
+    const {removedBookingFiles,stripRemovedFiles}=require('./booking-file-cleanup');
+    const removedFiles=removedBookingFiles(sr.order,next);
+    const cleanupKeys=removedFiles.length?await require('./permanent-deletion').prepare(removedFiles):[];
     // One history entry per Save modification: the order before it and, once its edits are in, the order after it. Undo reverts just that entry's changes.
     let history = [...(sr.modificationHistory || [])];
     if (parsed.data.patches || parsed.data.countsAsModification !== false) {
@@ -179,7 +189,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
       sr.modificationCount = (sr.modificationCount || 0) + 1;
     }
     if (history.length) history[history.length - 1] = { ...history.at(-1), after: structuredClone(next) };
-    sr.modificationHistory = history;
+    sr.modificationHistory = removedFiles.length?stripRemovedFiles(history,new Set(removedFiles.map(file=>file.url))):history;
     if (equipmentItems) {
       const prices = new Map((sr.items||[]).map(item=>[item.serviceId,item.unitPrice]));
       sr.items = [...(sr.items||[]).filter(item=>item.serviceId.startsWith('svc-')), ...equipmentItems.map(item=>({...item,unitPrice:prices.get(item.serviceId) ?? null}))];
@@ -203,8 +213,9 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
       sr.status = STATUS.PENDING; sr.acceptedAt = null; sr.expiresAt = null; sr.reminderSentAt = null; sr.quoteRevision = (sr.quoteRevision || 0) + 1;
     }
     try { await sr.save(); } catch (error) { if (error.name === 'VersionError') return res.status(409).json({ message: 'The booking changed. Reload before continuing.' }); throw error; }
+    const cleanup=cleanupKeys.length?await require('./permanent-deletion').finish(cleanupKeys):{pending:false};
     // A client's modification sends no notification email.
-    return res.json({ item: serialize(sr, admin), reset });
+    return res.json({ item: serialize(sr, admin), reset,cloudinaryCleanupPending:cleanup.pending });
   };
   app.post('/api/service-requests/:id/order-edit', requireAuth, orderEdit(false));
   app.post('/api/service-requests/:id/admin-order-edit', requireAdmin, orderEdit(true));
@@ -382,7 +393,8 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     if (!sr) return notFound(res);
     try {
       const { EventBooking } = require('./payments'), { Meeting } = require('./meetings'), permanent = require('./permanent-deletion');
-      const result = await deleteBooking(sr, { EventBooking, Meeting, remove: (filter) => permanent.remove(Model, filter) }, { includePayments: req.body?.includePayments === true });
+      const {StoredFile}=require('./mobile-admin');
+      const result = await deleteBooking(sr, { EventBooking, Meeting, StoredFile, removeOwnedData:require('./booking-owned-data').removeBookingOwnedData, removeFile:filter=>permanent.remove(StoredFile,filter), remove: (filter) => permanent.remove(Model, filter) }, { includePayments: req.body?.includePayments === true });
       console.info('Booking deleted by an administrator:', sr.externalId);
       return res.json(result);
     } catch (error) {

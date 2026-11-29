@@ -249,6 +249,12 @@ function registerMobileAdmin(app, { requireAdmin, requireAuth, serializeRequest 
     if(req.query.clientId) {if(!validId(req.query.clientId)) return fail(res,400,'Invalid client.');filter.clientId=req.query.clientId;}
     res.json({items:(await StoredFile.find(filter).sort({createdAt:-1}).limit(500)).map(fileView)});
   });
+  app.delete('/api/admin/storage/:id',requireAdmin,async(req,res)=>{
+    if(!validId(req.params.id))return fail(res,400,'Invalid file.');
+    const removed=await permanentDeletion.remove(StoredFile,{_id:req.params.id});
+    if(!removed)return fail(res,404,'File not found.');
+    return res.json({deleted:true,cloudinaryCleanupPending:Boolean(removed.cloudinaryCleanupPending)});
+  });
   app.patch('/api/admin/storage/:id', requireAdmin, async (req,res) => {
     const p=z.object({name:z.string().trim().min(1).max(240).optional(),note:z.string().trim().max(3000).optional(),archived:z.boolean().optional()}).strict().safeParse(req.body);
     if(!validId(req.params.id)||!p.success) return fail(res,400,'Invalid file details.');

@@ -3,7 +3,6 @@ const { sessionKey } = require('./live-interactions');
 const { notificationEmails } = require('./notification-emails');
 const { sendSimpleEmail } = require('./brevo');
 const { User, LiveStreamConfig } = require('./models');
-const { orderedSetList } = require('./live-setlist');
 const { defaultLiveStreamConfig } = require('./default-data');
 const Campaign = mongoose.models.LiveEmailCampaign || mongoose.model('LiveEmailCampaign', new mongoose.Schema({
  _id:String, title:String, actionUrl:String, cutoff:Date, audienceReady:{type:Boolean,default:false},
@@ -12,13 +11,6 @@ const Delivery = mongoose.models.LiveEmailDelivery || mongoose.model('LiveEmailD
  _id:String,campaignId:{type:String,index:true},userId:mongoose.Schema.Types.ObjectId,state:{type:String,default:'pending',index:true},attemptedAt:Date,
 },{timestamps:true}));
 let busy=false;
-// The running order installed for this live session, as plain text for the email ('' when the session has no set list).
-async function setListText(session){
- const rows=await orderedSetList(mongoose.models.LiveSession,session);
- if(!rows.length)return '';
- const lines=rows.slice(0,30).map((row,i)=>`${i+1}. ${[row.artist,row.track].filter(Boolean).join(' — ')}`);
- return `Set list:\n${lines.join('\n')}${rows.length>30?`\n…and ${rows.length-30} more`:''}`;
-}
 async function tick(){
  if(busy||mongoose.connection.readyState!==1)return;
  if(!process.env.BREVO_API_KEY?.trim()||!process.env.EMAIL_FROM_ADDRESS?.trim())return;
@@ -41,7 +33,7 @@ async function tick(){
     const [campaign,user]=await Promise.all([Campaign.findById(delivery.campaignId).lean(),User.findOne({_id:delivery.userId,emailVerified:true,isBlocked:{$ne:true}}).lean()]);
     const current=await LiveStreamConfig.findOne({key:defaultLiveStreamConfig.key}).lean();
     if(!campaign||!user||sessionKey(current)!==campaign._id){await Delivery.updateOne({_id:delivery._id},{$set:{state:'skipped'}});continue;}
-    const result=await sendSimpleEmail({to:user.email,name:user.firstName||user.username||'Member',tags:['live-started'],subject:'DJ Khalil is live',html:'',notificationContext:{liveTitle:campaign.title,setList:await setListText(campaign._id),actionUrl:campaign.actionUrl}});
+    const result=await sendSimpleEmail({to:user.email,name:user.firstName||user.username||'Member',tags:['live-started'],subject:'DJ Khalil is live',html:'',notificationContext:{liveTitle:campaign.title,actionUrl:campaign.actionUrl}});
     await Delivery.updateOne({_id:delivery._id},{$set:{state:result.sent?'sent':result.disabled?'disabled':'failed'}});
    }catch(error){await Delivery.updateOne({_id:delivery._id},{$set:{state:'failed'}});console.error('Live announcement delivery failed:',error.name);}
   }

@@ -4,7 +4,6 @@ const list = value => String(value || '').split(',').map(item => item.trim().toL
 const ADMIN_USERNAMES = new Set([ADMIN_USERNAME, ...list(process.env.ADMIN_USERNAMES)]);
 const ADMIN_GOOGLE_EMAILS = ['khalilnahhatdj@gmail.com', ...list(process.env.ADMIN_GOOGLE_EMAILS)];
 
-const defaultLiveSessions = [];
 
 const defaultArchiveItems = [];
 
@@ -29,6 +28,5 @@ module.exports = {
   ADMIN_USERNAMES,
   ADMIN_GOOGLE_EMAILS,
   defaultArchiveItems,
-  defaultLiveSessions,
   defaultLiveStreamConfig,
 };

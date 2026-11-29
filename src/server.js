@@ -22,16 +22,13 @@ const {
   ArchiveItem,
   Booking,
   LiveRequest,
-  LiveSession,
   LiveStreamConfig,
   ServiceRequest,
   ServicePrice,
   User,
 } = require('./models');
 const {
-  LIVE_PLAY_STATES,
   analyzeLiveRequest,
-  buildReorderedQueue,
 } = require('./live-request-agent');
 const { registerServiceRequestSubmission } = require('./service-request-submission');
 const vouchers = require('./vouchers');
@@ -113,39 +110,6 @@ const loginSchema = z.object({
 
 const youtubeSearchSchema = z.object({
   query: z.string().trim().min(2, 'Enter at least two characters to search YouTube.'),
-});
-
-const liveSessionSchema = z.object({
-  track: z.string().trim().min(1, 'Song / music is required.'),
-  artist: z.string().trim().optional().default(''),
-  duration: z.string().trim().default(''),
-  trackClass: z.string().trim().optional().default(''),
-  genre: z.string().trim().default(''),
-  genres: z.string().trim().optional().default(''),
-  subgenres: z.string().trim().optional().default(''),
-  language: z.string().trim().default(''),
-  musicMoods: z.string().trim().optional().default(''),
-  instruments: z.string().trim().optional().default(''),
-  bpm: z.string().trim().optional().default(''),
-  musicalKey: z.string().trim().optional().default(''),
-  vocals: z.string().trim().optional().default(''),
-  energy: z.string().trim().optional().default(''),
-  beat: z.string().trim().optional().default(''),
-  themes: z.string().trim().optional().default(''),
-  explicit: z.string().trim().optional().default(''),
-  playState: z.enum(LIVE_PLAY_STATES).default('queued'),
-  sortOrder: z.coerce.number().optional(),
-  sourcePlatform: z.string().trim().optional().default('manual'),
-  sourceUrl: z.string().trim().optional().default(''),
-  audioUrl: z.string().trim().optional().default(''),
-  audioPublicId: z.string().trim().optional().default(''),
-  audioOriginalName: z.string().trim().optional().default(''),
-  coverImage: z.string().trim().optional().default(''),
-  coverPublicId: z.string().trim().optional().default(''),
-  coverOriginalName: z.string().trim().optional().default(''),
-  coverZoom: z.coerce.number().min(1).max(2.5).optional().default(1),
-  coverPositionX: z.coerce.number().min(0).max(100).optional().default(50),
-  coverPositionY: z.coerce.number().min(0).max(100).optional().default(50),
 });
 
 const liveRequestAnalysisSchema = z.object({
@@ -423,48 +387,7 @@ function serializeServiceRequest(serviceRequest, includeQuote = true) {
   };
 }
 
-function serializeLiveSession(session) {
-  return {
-    broadcastSessionId: session.broadcastSessionId || "",
-    youtubeMetadata: session.youtubeMetadata || null,
-    id: session.externalId || session.id,
-    track: session.track,
-    artist: session.artist || '',
-    duration: session.duration,
-    trackClass: session.trackClass || '',
-    genre: session.genre,
-    genres: session.genres || '',
-    subgenres: session.subgenres || '',
-    language: session.language,
-    musicMoods: session.musicMoods || '',
-    instruments: session.instruments || '',
-    bpm: session.bpm || '',
-    musicalKey: session.musicalKey || '',
-    vocals: session.vocals || '',
-    energy: session.energy || '',
-    beat: session.beat || '',
-    themes: session.themes || '',
-    explicit: session.explicit || '',
-    playState: session.playState || 'queued',
-    sortOrder: Number(session.sortOrder || 0),
-    sourcePlatform: session.sourcePlatform || 'manual',
-    sourceUrl: session.sourceUrl || '',
-    audioUrl: session.audioUrl || '',
-    audioOriginalName: session.audioOriginalName || '',
-    requestExternalId: session.requestExternalId || '',
-    audioPreparation: session.audioPreparation || '',
-    audioError: session.audioError || '',
-    audioConversionStartedAt: session.audioConversionStartedAt || null,
-    coverImage: session.coverImage || '',
-    coverPublicId: session.coverPublicId || '',
-    coverOriginalName: session.coverOriginalName || '',
-    coverZoom: Number(session.coverZoom || 1),
-    coverPositionX: Number(session.coverPositionX ?? 50),
-    coverPositionY: Number(session.coverPositionY ?? 50),
-  };
-}
-
-function uploadAudioBufferToCloudinary(file){return uploadAsset(file.buffer,{folder:'khalil/live-sessions',resource_type:'video'});}
+function uploadAudioBufferToCloudinary(file){return uploadAsset(file.buffer,{folder:'khalil/music-archive',resource_type:'video'});}
 function uploadPosterBufferToCloudinary(file){return uploadAsset(file.buffer,{folder:'khalil/live-posters',resource_type:'image'});}
 function uploadCoverBufferToCloudinary(file){return uploadAsset(file.buffer,{folder:'khalil/song-covers',resource_type:'image'});}
 function serializeLiveRequest(request) {
@@ -507,13 +430,8 @@ function serializeLiveRequest(request) {
     analysisSources: Array.isArray(request.analysisSources) ? request.analysisSources : [],
     requestStatus: request.requestStatus || 'pending_admin',
     broadcastRoomName: request.broadcastRoomName || '',
-    duplicateSessionId: request.duplicateSessionExternalId || '',
-    suggestedInsertAfterId: request.suggestedInsertAfterId || '',
-    suggestedInsertBeforeId: request.suggestedInsertBeforeId || '',
-    suggestedInsertLabel: request.suggestedInsertLabel || '',
     aiSummary: request.aiSummary || '',
     adminNote: request.adminNote || '',
-    createdSessionId: request.createdSessionExternalId || '',
     createdAt: request.createdAt,
     updatedAt: request.updatedAt,
   };
@@ -589,7 +507,6 @@ function serializeAdminLiveStreamConfig(config) {
   return {
     ...serializeLiveStreamConfig(config),
     audienceUserIds: config?.audienceUserIds || [],
-    liveSetListId: config?.liveSetListId || 'none',
     studio:{transport:process.env.ECHO_BROWSER_TRANSPORT==='ovh'&&require('./obs-relay-client').configured()?'ovh':'livekit'},
     streamUrl: config?.streamUrl || '',
     obs: { roomName: config?.obsRoomName || '', state: config?.obsState || '', goLive: config?.obsGoLive !== false,
@@ -681,10 +598,7 @@ async function getLiveStreamConfig() {
   return config;
 }
 
-async function getOrderedLiveSessions(session) {
-  if (session === undefined) session = liveBroadcastSession(await getLiveStreamConfig());
-  return require('./live-setlist').orderedSetList(LiveSession, session);
-}
+
 
 async function createMuxLiveStream(title) {
   const muxTokenId = process.env.MUX_TOKEN_ID;
@@ -828,13 +742,11 @@ app.get('/api/bootstrap', async (request, response) => {
   const restricted = liveStreamConfig.audience && liveStreamConfig.audience !== 'all';
   const viewer = restricted ? await authFromRequest(request).catch(() => null) : null;
   if (restricted) response.set('Cache-Control', 'no-store');
-  const [liveSessions, archiveItems] = await Promise.all([
-    getOrderedLiveSessions(liveBroadcastSession(liveStreamConfig)),
+  const [archiveItems] = await Promise.all([
     require('./music-archive').publicSongs(),
   ]);
 
   response.json({
-    liveSessions: liveSessions.map(serializeLiveSession),
     archiveItems: archiveItems.map(serializeArchiveItem),
     liveStream: serializePublicLiveStreamConfig(liveStreamConfig, viewer),
   });
@@ -1160,12 +1072,7 @@ app.patch('/api/prices/:id', requireAdmin, async (request, response) => {
   return response.json({ item: serializeServicePrice(price, equipment) });
 });
 
-require('./live-setlist').registerLiveSetList(app, {
-  requireAuth, requireAdmin, getLiveStreamConfig, LiveSession,
-  input: liveSessionSchema, serialize: serializeLiveSession, remove: permanentDeletion.remove,
-});
-
-app.post('/api/live-sessions/upload-audio', requireAdmin, upload.single('audio'), async (request, response) => {
+app.post('/api/archive/upload-audio', requireAdmin, upload.single('audio'), async (request, response) => {
   if (!request.file) {
     return response.status(400).json({
       message: 'Audio file is required.',
@@ -1196,6 +1103,27 @@ app.post('/api/live-sessions/upload-audio', requireAdmin, upload.single('audio')
   }
 });
 
+app.post('/api/archive/upload-cover', requireAdmin, upload.single('cover'), async (request, response) => {
+  if (!request.file) return response.status(400).json({ message: 'Cover image is required.' });
+  if (!require('./vps-media').enabled() && (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY || !process.env.CLOUDINARY_API_SECRET)) {
+    return response.status(500).json({ message: 'Cloudinary credentials are missing from the server environment.' });
+  }
+
+  try {
+    const result = await uploadCoverBufferToCloudinary(request.file);
+    return response.status(201).json({
+      item: {
+        coverImage: result.secure_url || result.url || '',
+        coverPublicId: result.public_id || '',
+        coverOriginalName: request.file.originalname || '',
+      },
+    });
+  } catch (error) {
+    console.error('Cloudinary cover upload failed:', error);
+    return response.status(500).json({ message: 'Cover image upload failed.' });
+  }
+});
+
 app.post('/api/live-stream/upload-poster', requireAdmin, upload.single('poster'), async (request, response) => {
   if (!request.file) {
     return response.status(400).json({ message: 'Poster image is required.' });
@@ -1217,27 +1145,6 @@ app.post('/api/live-stream/upload-poster', requireAdmin, upload.single('poster')
   } catch (error) {
     console.error('Cloudinary poster upload failed:', error);
     return response.status(500).json({ message: 'Poster image upload failed.' });
-  }
-});
-
-app.post('/api/live-sessions/upload-cover', requireAdmin, upload.single('cover'), async (request, response) => {
-  if (!request.file) return response.status(400).json({ message: 'Cover image is required.' });
-  if (!require('./vps-media').enabled() && (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY || !process.env.CLOUDINARY_API_SECRET)) {
-    return response.status(500).json({ message: 'Cloudinary credentials are missing from the server environment.' });
-  }
-
-  try {
-    const result = await uploadCoverBufferToCloudinary(request.file);
-    return response.status(201).json({
-      item: {
-        coverImage: result.secure_url || result.url || '',
-        coverPublicId: result.public_id || '',
-        coverOriginalName: request.file.originalname || '',
-      },
-    });
-  } catch (error) {
-    console.error('Cloudinary cover upload failed:', error);
-    return response.status(500).json({ message: 'Cover image upload failed.' });
   }
 });
 
@@ -1372,14 +1279,14 @@ app.get('/api/youtube/search', async (request, response) => {
 });
 
 require('./live-request-audio').registerLiveRequestAudio(app,{
- requireAdmin,LiveRequest,LiveSession,convert:convertArchiveYoutube,metadata:source=>convertArchiveYoutube(source,{metadataOnly:true}),upload:uploadAudioBufferToCloudinary,serialize:serializeLiveRequest,
+ requireAdmin,LiveRequest,convert:convertArchiveYoutube,metadata:source=>convertArchiveYoutube(source,{metadataOnly:true}),upload:uploadAudioBufferToCloudinary,serialize:serializeLiveRequest,
 });
 
 require('./live-requests').registerLiveRequestRoutes(app,{
- requireAuth: requireViewer,requireAdmin,getLiveStreamConfig,LiveRequest,LiveSession,
+ requireAuth: requireViewer,requireAdmin,getLiveStreamConfig,LiveRequest,
  liveRequestAnalysisSchema,liveRequestCheckoutSchema,liveRequestReviewSchema,
- getOrderedLiveSessions,analyzeLiveRequest,buildDirectRequestMetadata,createCode,
- buildReorderedQueue,serializeLiveRequest,serializeLiveSession,
+ analyzeLiveRequest,buildDirectRequestMetadata,createCode,
+ serializeLiveRequest,
 });
 
 app.post('/api/live-stream/mux', requireAdmin, async (request, response) => {
@@ -1419,10 +1326,7 @@ app.post('/api/live-stream/mux', requireAdmin, async (request, response) => {
   }
 });
 
-const liveSetPlans=require('./live-set-plans').createLiveSetPlans({getLiveStreamConfig,BookingModel:ServiceRequest,ArchiveModel:ArchiveItem,LiveSession});
-require('./live-set-plans').registerLiveSetPlans(app,{requireAdmin,plans:liveSetPlans});
 require('./live-broadcast').registerLiveBroadcastRoutes(app, {
-  prepareSetList:liveSetPlans.prepare,
   requireAdmin, getLiveStreamConfig, LiveStreamConfig, defaults: defaultLiveStreamConfig, notifyLiveTransition,
   createToken: createLiveKitToken, getConfig: getLiveKitConfig,
   serialize: serializeAdminLiveStreamConfig, serializePublic: serializePublicLiveStreamConfig, authFromRequest,
@@ -1599,7 +1503,6 @@ require('./stem-separation').registerStemSeparation(app, { requireAdmin });
 require('./speech-relay').registerSpeechRelay(app, { requireAdmin, requireAuth });
 require('./speech-relay').registerWorkerLoad(app, { requireAdmin });
 require('./music-archive').registerMusicArchive(app, { requireAdmin });
-require('./dj-service-builder').registerDjServiceBuilder(app, { requireAdmin, getLiveStreamConfig });
 require('./setup-catalog').registerSetupCatalog(app, { requireAdmin });
 require('./tree-of-truth').registerTree(app, { requireAdmin });
 require('./eden-eidos').registerEidos(app, { requireAdmin });

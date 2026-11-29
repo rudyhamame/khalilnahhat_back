@@ -1,5 +1,5 @@
 const sections={
- 'recordings':'Recordings','collections':'Collections','work-elements':'Work Elements','dj-work-type':'DJ Work Type','dj-service-builder':'DJ Service Builder',
+ 'recordings':'Recordings','collections':'Collections','work-elements':'Work Elements','dj-work-type':'DJ Work Type',
  'live-stream':'Live stream','live-archive':'Live Recordings','clients':'Registered Clients','bookings':'Booking requests','testimonials':"Clients’ Testimonials",'meetings':'Meeting requests',
  'youtube':'YouTube','gallery':'Gallery','prices':'Events, Services & Equipment','transactions':'Transactions','availability':'Availability','vouchers':'Vouchers',
  'notifications':'Notifications','service-overview-operations-guide':'Service Overview & Operations Guide',

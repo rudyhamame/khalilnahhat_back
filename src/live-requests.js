@@ -1,12 +1,11 @@
 const permanentDeletion=require('./permanent-deletion');
-const {audioFields}=require('./live-request-audio');
 const {sessionKey:liveBroadcastSession,requestScope,memberName}=require('./live-interactions');
 // Manual dashboard and Echo AI Administrator dispatch through these same handlers.
 function registerLiveRequestRoutes(app,{
- requireAuth,requireAdmin,getLiveStreamConfig,LiveRequest,LiveSession,
+ requireAuth,requireAdmin,getLiveStreamConfig,LiveRequest,
  liveRequestAnalysisSchema,liveRequestCheckoutSchema,liveRequestReviewSchema,
- getOrderedLiveSessions,analyzeLiveRequest,buildDirectRequestMetadata,createCode,
- buildReorderedQueue,serializeLiveRequest,serializeLiveSession,
+ analyzeLiveRequest,buildDirectRequestMetadata,createCode,
+ serializeLiveRequest,
 }) {
 app.post('/api/live-requests/analyze', requireAuth, async (request, response) => {
   const parsed = liveRequestAnalysisSchema.safeParse(request.body);
@@ -18,8 +17,7 @@ app.post('/api/live-requests/analyze', requireAuth, async (request, response) =>
     });
   }
 
-  const liveSessions = await getOrderedLiveSessions(liveBroadcastSession(await getLiveStreamConfig()));
-  const analysis = await analyzeLiveRequest(parsed.data.message, liveSessions, {
+  const analysis = await analyzeLiveRequest(parsed.data.message, {
     requesterName: parsed.data.requesterName,
   });
 
@@ -32,11 +30,6 @@ app.post('/api/live-requests/analyze', requireAuth, async (request, response) =>
   return response.json({
     analysis: {
       metadata: analysis.metadata,
-      duplicateSessionId: analysis.duplicateSession?.externalId || '',
-      duplicateTrack: analysis.duplicateSession?.track || '',
-      suggestedInsertAfterId: analysis.insertion.insertAfterId,
-      suggestedInsertBeforeId: analysis.insertion.insertBeforeId,
-      suggestedInsertLabel: analysis.insertion.label,
       aiSummary: analysis.summary,
     },
   });
@@ -110,8 +103,7 @@ app.post('/api/live-requests/:id/recover', requireAdmin, async(request,response)
  const item=await LiveRequest.findOne({externalId:request.params.id,...requestScope(session)});
  if(!item)return response.status(404).json({message:'Request not found in this broadcast.'});
  if(item.requestStatus!=='reviewing'||Date.now()-new Date(item.updatedAt).getTime()<120000)return response.status(409).json({message:'This review is still running. Wait two minutes before recovering it.'});
- const existing=await LiveSession.findOne({requestExternalId:item.externalId});
- const recovered=await LiveRequest.findOneAndUpdate({_id:item._id,requestStatus:'reviewing',updatedAt:item.updatedAt},{$set:{requestStatus:existing?'approved':'pending_admin',createdSessionExternalId:existing?.externalId||''}},{new:true});
+ const recovered=await LiveRequest.findOneAndUpdate({_id:item._id,requestStatus:'reviewing',updatedAt:item.updatedAt},{$set:{requestStatus:'pending_admin'}},{new:true});
  if(!recovered)return response.status(409).json({message:'The review changed. Refresh its status.'});
  return response.json({item:serializeLiveRequest(recovered)});
 });
@@ -148,115 +140,13 @@ app.patch('/api/live-requests/:id/review', requireAdmin, async (request, respons
     });
   }
 
-  const existing = await LiveSession.findOne({requestExternalId:liveRequest.externalId});
-  if (existing) {
-    const recovered=await LiveRequest.findOneAndUpdate({_id:liveRequest._id,requestStatus:'pending_admin'},{$set:{requestStatus:'approved',createdSessionExternalId:existing.externalId,adminNote:parsed.data.adminNote}},{new:true});
-    if(!recovered)return response.status(409).json({message:'This request is already being reviewed.'});
-    return response.json({item:serializeLiveRequest(recovered),liveSessions:(await getOrderedLiveSessions()).map(serializeLiveSession)});
-  }
-  const claimed = await LiveRequest.updateOne({_id:liveRequest._id, requestStatus:'pending_admin'}, {$set:{requestStatus:'reviewing'}});
-  if (!claimed.modifiedCount) return response.status(409).json({message:'This request is being reviewed. Refresh its status.'});
-  try {
-  const liveSessions = await getOrderedLiveSessions(liveBroadcastSession(await getLiveStreamConfig()));
-  const analysis = await analyzeLiveRequest(liveRequest.message, liveSessions, {
-    requesterName: liveRequest.requesterName,
-    track: liveRequest.track,
-    artist: liveRequest.artist,
-    duration: liveRequest.duration,
-    genre: liveRequest.genre,
-    genres: liveRequest.genres,
-    subgenres: liveRequest.subgenres,
-    language: liveRequest.language,
-    mood: liveRequest.mood,
-    musicMoods: liveRequest.musicMoods,
-    instruments: liveRequest.instruments,
-    bpm: liveRequest.bpm,
-    musicalKey: liveRequest.musicalKey,
-    vocals: liveRequest.vocals,
-    energy: liveRequest.energy,
-    beat: liveRequest.beat,
-    themes: liveRequest.themes,
-    explicit: liveRequest.explicit,
-    sourcePlatform: liveRequest.sourcePlatform,
-    sourceUrl: liveRequest.sourceUrl,
-    thumbnailUrl: liveRequest.thumbnailUrl,
-  });
-
-  const duplicate = analysis.duplicateSession;
-  if (duplicate) {
-    liveRequest.requestStatus = 'duplicate';
-    liveRequest.duplicateSessionExternalId = duplicate.externalId;
-    liveRequest.adminNote =
-      parsed.data.adminNote || `Duplicate found: ${duplicate.track} is already in the live session list.`;
-    await liveRequest.save();
-
-    return response.json({
-      message: 'This song is already in the set list.',
-      item: serializeLiveRequest(liveRequest),
-    });
-  }
-
-  if (session !== liveBroadcastSession(await getLiveStreamConfig())) throw Object.assign(new Error('The broadcast ended during review. Refresh its status.'),{status:409});
-  const createdSession = await LiveSession.findOneAndUpdate({requestExternalId:liveRequest.externalId}, {$setOnInsert:{
-    externalId: `live-session-request-${liveRequest.externalId}`,
-    broadcastSessionId: session,
-    youtubeMetadata:liveRequest.youtubeMetadata||null,
-    track: liveRequest.track,
-    artist: liveRequest.artist,
-    duration: liveRequest.duration,
-    genre: liveRequest.genre,
-    genres: liveRequest.genres,
-    subgenres: liveRequest.subgenres,
-    language: liveRequest.language,
-    musicMoods: liveRequest.musicMoods,
-    instruments: liveRequest.instruments,
-    bpm: liveRequest.bpm,
-    musicalKey: liveRequest.musicalKey,
-    vocals: liveRequest.vocals,
-    energy: liveRequest.energy,
-    beat: liveRequest.beat,
-    themes: liveRequest.themes,
-    explicit: liveRequest.explicit,
-    ...audioFields(liveRequest),
-    playState: 'requested',
-    sortOrder: 0,
-    sourcePlatform: liveRequest.sourcePlatform,
-    sourceUrl: liveRequest.sourceUrl,
-    requestExternalId: liveRequest.externalId,
-  }}, {upsert:true,new:true});
-
-  // A conversion may finish while approval is building the queue. Re-read ready
-  // audio after insertion so that approving an already-converted request keeps it.
-  const readyAudio=await LiveRequest.findOne({_id:liveRequest._id});
-  if(readyAudio?.audioUrl)await LiveSession.updateOne({_id:createdSession._id},{$set:audioFields(readyAudio)});
-  const reorderedQueue = buildReorderedQueue(liveSessions, createdSession, analysis.insertion.insertIndex);
-  await Promise.all(
-    reorderedQueue.map(({ session, sortOrder }) =>
-      LiveSession.updateOne(
-        { _id: session._id },
-        { sortOrder },
-      ),
-    ),
+  const approved = await LiveRequest.findOneAndUpdate(
+    {_id:liveRequest._id,requestStatus:'pending_admin'},
+    {$set:{requestStatus:'approved',adminNote:parsed.data.adminNote}},
+    {new:true},
   );
-
-  liveRequest.requestStatus = 'approved';
-  liveRequest.adminNote = parsed.data.adminNote;
-  liveRequest.createdSessionExternalId = createdSession.externalId;
-  liveRequest.suggestedInsertAfterId = analysis.insertion.insertAfterId;
-  liveRequest.suggestedInsertBeforeId = analysis.insertion.insertBeforeId;
-  liveRequest.suggestedInsertLabel = analysis.insertion.label;
-  await liveRequest.save();
-
-  const refreshedLiveSessions = await getOrderedLiveSessions();
-
-  return response.json({
-    item: serializeLiveRequest(liveRequest),
-    liveSessions: refreshedLiveSessions.map(serializeLiveSession),
-  });
-  } catch (error) {
-    await LiveRequest.updateOne({_id:liveRequest._id,requestStatus:'reviewing'},{$set:{requestStatus:'pending_admin'}});
-    throw error;
-  }
+  if(!approved)return response.status(409).json({message:'This request was already reviewed.'});
+  return response.json({item:serializeLiveRequest(approved)});
 });
 
 }

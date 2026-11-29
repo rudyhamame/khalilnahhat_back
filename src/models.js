@@ -52,54 +52,6 @@ const userSchema = new mongoose.Schema(
 userSchema.index({ email: 1 }, { unique: true, collation: { locale: 'en', strength: 2 },
   partialFilterExpression: { email: { $type: 'string' } } });
 
-const liveSessionSchema = new mongoose.Schema(
-  {
-    broadcastSessionId: { type: String, default: "", index: true },
-    externalId: { type: String, required: true, unique: true, trim: true },
-    youtubeMetadata: { type: mongoose.Schema.Types.Mixed, default: null },
-    track: { type: String, required: true, trim: true },
-    artist: { type: String, default: '', trim: true },
-    duration: { type: String, default: '', trim: true },
-    trackClass: { type: String, default: '', trim: true },
-    genre: { type: String, default: '', trim: true },
-    genres: { type: String, default: '', trim: true },
-    subgenres: { type: String, default: '', trim: true },
-    language: { type: String, default: '', trim: true },
-    musicMoods: { type: String, default: '', trim: true },
-    instruments: { type: String, default: '', trim: true },
-    bpm: { type: String, default: '', trim: true },
-    musicalKey: { type: String, default: '', trim: true },
-    vocals: { type: String, default: '', trim: true },
-    energy: { type: String, default: '', trim: true },
-    beat: { type: String, default: '', trim: true },
-    themes: { type: String, default: '', trim: true },
-    explicit: { type: String, default: '', trim: true },
-    playState: {
-      type: String,
-      enum: ['played', 'live', 'queued', 'requested'],
-      default: 'queued',
-      trim: true,
-    },
-    sortOrder: { type: Number, default: 0 },
-    sourcePlatform: { type: String, default: 'manual', trim: true },
-    sourceUrl: { type: String, default: '', trim: true },
-    audioUrl: { type: String, default: '', trim: true },
-    audioPublicId: { type: String, default: '', trim: true },
-    audioOriginalName: { type: String, default: '', trim: true },
-    audioPreparation: { type: String, enum: ['', 'converting', 'raw', 'failed'], default: '' },
-    audioError: { type: String, default: '' },
-    audioConversionStartedAt: { type: Date, default: null },
-    coverImage: { type: String, default: '', trim: true },
-    coverPublicId: { type: String, default: '', trim: true },
-    coverOriginalName: { type: String, default: '', trim: true },
-    coverZoom: { type: Number, default: 1 },
-    coverPositionX: { type: Number, default: 50 },
-    coverPositionY: { type: Number, default: 50 },
-    requestExternalId: { type: String, default: '', trim: true },
-  },
-  { timestamps: true },
-);
-
 const liveRequestSchema = new mongoose.Schema(
   {
     broadcastRoomName: { type: String, default: '', index: true },
@@ -166,13 +118,8 @@ const liveRequestSchema = new mongoose.Schema(
       default: 'pending_admin',
       trim: true,
     },
-    duplicateSessionExternalId: { type: String, default: '', trim: true },
-    suggestedInsertAfterId: { type: String, default: '', trim: true },
-    suggestedInsertBeforeId: { type: String, default: '', trim: true },
-    suggestedInsertLabel: { type: String, default: '', trim: true },
     aiSummary: { type: String, default: '', trim: true },
     adminNote: { type: String, default: '', trim: true },
-    createdSessionExternalId: { type: String, default: '', trim: true },
   },
   { timestamps: true },
 );
@@ -274,8 +221,6 @@ const liveStreamConfigSchema = new mongoose.Schema(
     obsGoLive: { type: Boolean, default: true }, // OBS goes live automatically when the relay receives media
     obsExpiresAt: { type: Date, default: null },
     obsSaveRecording: { type: Boolean, default: false },
-    djSetPlan: { type: mongoose.Schema.Types.Mixed, default: null },
-    liveSetListId: { type: String, default: 'none' },
   },
   { timestamps: true },
 );
@@ -376,7 +321,6 @@ const servicePriceSchema = new mongoose.Schema(
 );
 
 const User = mongoose.model('User', userSchema);
-const LiveSession = mongoose.model('LiveSession', liveSessionSchema);
 const LiveRequest = mongoose.model('LiveRequest', liveRequestSchema);
 const ArchiveItem = mongoose.model('ArchiveItem', archiveItemSchema);
 const Booking = mongoose.model('Booking', bookingSchema);
@@ -390,7 +334,6 @@ module.exports = {
   ArchiveItem,
   Booking,
   LiveRequest,
-  LiveSession,
   LiveStreamConfig,
   ServiceRequest,
   ServicePrice,

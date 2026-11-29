@@ -48,7 +48,6 @@ function registerLiveBroadcastRoutes(app, deps) {
       // A reservation that never went on air is dead once its 60s expiry is past, even if the timer died with a server restart.
       const stale = !current.isLive && current.webrtcRoomName && !current.obsRoomName && current.updatedAt && Date.now() - new Date(current.updatedAt) > STALE_RESERVATION_MS;
       if ((current.isLive || current.webrtcRoomName || current.obsRoomName) && !stale) return response.status(409).json({ message: 'A live stream is already active. End it before starting another.' });
-      const setList=await deps.prepareSetList?.(request.body?.setListId);
       if (stale) await new RoomServiceClient(getConfig().wsUrl, getConfig().apiKey, getConfig().apiSecret).deleteRoom(current.webrtcRoomName).catch(() => {});
       const roomName = `khalil-live-${randomUUID()}`;
       const config = getConfig();
@@ -59,14 +58,10 @@ function registerLiveBroadcastRoutes(app, deps) {
       const updated = await LiveStreamConfig.findOneAndUpdate(
         { key: defaults.key, isLive: { $ne: true }, webrtcRoomName: stale ? current.webrtcRoomName : { $in: ['', null] }, obsRoomName: { $in: ['', null] } },
         { isLive: false, title: title || current.title || defaults.title, streamUrl: '',
-          statusLabel: 'Connecting browser…', broadcastMode: 'webrtc', broadcastSource: source, webrtcRoomName: roomName, ...audienceFromBody(request.body), liveSetListId:setList?.id||'none' },
+          statusLabel: 'Connecting browser…', broadcastMode: 'webrtc', broadcastSource: source, webrtcRoomName: roomName, ...audienceFromBody(request.body) },
         { new: true },
       );
       if (!updated) return response.status(409).json({ message: 'Another source started first. Refresh your live status.' });
-      try{await setList?.install(roomName);}catch(error){
-        await LiveStreamConfig.findOneAndUpdate({key:defaults.key,webrtcRoomName:roomName},{isLive:false,webrtcRoomName:'',statusLabel:defaults.statusLabel},{new:true});
-        throw Object.assign(new Error('Could not prepare the selected set list. No live was started.'),{status:503});
-      }
       const expiry = setTimeout(async () => {
         try {
           const expired = await LiveStreamConfig.findOneAndUpdate({key:defaults.key,webrtcRoomName:roomName,isLive:false}, {webrtcRoomName:'',statusLabel:defaults.statusLabel},{new:true});

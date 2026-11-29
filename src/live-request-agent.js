@@ -1,4 +1,3 @@
-const LIVE_PLAY_STATES = ['played', 'live', 'queued', 'requested'];
 const LIVE_REQUEST_STATUSES = ['pending_admin', 'approved', 'rejected', 'duplicate'];
 
 const PLATFORM_RULES = [
@@ -241,86 +240,7 @@ function mergeAnalysisMetadata({
   };
 }
 
-function buildQueueWindow(sessions) {
-  const ordered = [...sessions].sort((left, right) => {
-    const orderDelta = (left.sortOrder || 0) - (right.sortOrder || 0);
-    if (orderDelta !== 0) {
-      return orderDelta;
-    }
-
-    return new Date(left.createdAt || 0).getTime() - new Date(right.createdAt || 0).getTime();
-  });
-
-  const boundaryIndex = ordered.reduce(
-    (currentIndex, session, sessionIndex) =>
-      session.playState === 'played' || session.playState === 'live' ? sessionIndex : currentIndex,
-    -1,
-  );
-
-  return {
-    ordered,
-    futureSessions: ordered.slice(boundaryIndex + 1),
-    boundaryIndex,
-  };
-}
-
-function findDuplicateSession(sessions, track) {
-  const normalizedTrack = normalizeTrackText(track);
-
-  if (!normalizedTrack) {
-    return null;
-  }
-
-  return (
-    sessions.find((session) => normalizeTrackText(session.track) === normalizedTrack) || null
-  );
-}
-
-function suggestInsertionPoint(sessions, metadata) {
-  const { ordered, futureSessions, boundaryIndex } = buildQueueWindow(sessions);
-
-  if (!futureSessions.length) {
-    const previous = ordered[ordered.length - 1] || null;
-    return {
-      insertIndex: ordered.length,
-      insertAfterId: previous?.externalId || previous?.id || '',
-      insertBeforeId: '',
-      label: previous
-        ? `After ${previous.track}`
-        : 'First item in the live session queue',
-    };
-  }
-
-  const normalizedGenre = normalizeTrackText(metadata.genre);
-  const normalizedLanguage = normalizeTrackText(metadata.language);
-  const matchIndex = futureSessions.findIndex((session) => {
-    const sameGenre =
-      normalizedGenre && normalizeTrackText(session.genre) === normalizedGenre;
-    const sameLanguage =
-      normalizedLanguage && normalizeTrackText(session.language) === normalizedLanguage;
-    return sameGenre || sameLanguage;
-  });
-
-  const insertIndex = matchIndex >= 0 ? boundaryIndex + 1 + matchIndex : ordered.length;
-  const previous = ordered[insertIndex - 1] || null;
-  const next = ordered[insertIndex] || null;
-
-  return {
-    insertIndex,
-    insertAfterId: previous?.externalId || previous?.id || '',
-    insertBeforeId: next?.externalId || next?.id || '',
-    label:
-      previous && next
-        ? `Between ${previous.track} and ${next.track}`
-        : previous
-          ? `After ${previous.track}`
-          : next
-            ? `Before ${next.track}`
-            : 'First item in the live session queue',
-  };
-}
-
-async function analyzeLiveRequest(message, sessions, overrideMetadata = {}) {
+async function analyzeLiveRequest(message, overrideMetadata = {}) {
   const urls = extractUrlsFromText(message);
   const primaryUrl = overrideMetadata.sourceUrl || urls[0] || '';
   const linkMetadata = primaryUrl ? await fetchLinkMetadata(primaryUrl) : null;
@@ -334,50 +254,12 @@ async function analyzeLiveRequest(message, sessions, overrideMetadata = {}) {
     primaryUrl,
   });
 
-  const duplicateSession = findDuplicateSession(sessions, metadata.track);
-  const insertion = suggestInsertionPoint(sessions, metadata);
   const analysisSourcesLabel = metadata.analysisSources.join(' + ');
   const fitDescriptors = [metadata.genres || metadata.genre, metadata.language, metadata.musicMoods || metadata.mood, metadata.energy]
     .filter(Boolean)
     .join(' / ');
 
-  return {
-    metadata,
-    duplicateSession,
-    insertion,
-    linkMetadata,
-    summary: duplicateSession
-      ? `Integrated analysis from ${analysisSourcesLabel}: this request matches "${duplicateSession.track}" already in the live session list.`
-      : insertion.label
-        ? `Integrated analysis from ${analysisSourcesLabel}: best fit in the queue is ${insertion.label}${fitDescriptors ? `, based on ${fitDescriptors}` : ''}.`
-        : `Integrated analysis from ${analysisSourcesLabel}: ready for Khalil to review and place into the live queue.`,
-  };
+  return {metadata,linkMetadata,summary:`Song identified from ${analysisSourcesLabel}. Ready for Khalil to review.`};
 }
 
-function buildReorderedQueue(existingSessions, insertedSession, insertIndex) {
-  const ordered = [...existingSessions].sort((left, right) => {
-    const orderDelta = (left.sortOrder || 0) - (right.sortOrder || 0);
-    if (orderDelta !== 0) {
-      return orderDelta;
-    }
-
-    return new Date(left.createdAt || 0).getTime() - new Date(right.createdAt || 0).getTime();
-  });
-
-  const nextQueue = [...ordered];
-  nextQueue.splice(insertIndex, 0, insertedSession);
-
-  return nextQueue.map((session, index) => ({
-    session,
-    sortOrder: (index + 1) * 100,
-  }));
-}
-
-module.exports = {
-  LIVE_PLAY_STATES,
-  LIVE_REQUEST_STATUSES,
-  analyzeLiveRequest,
-  buildReorderedQueue,
-  normalizeTrackText,
-  suggestInsertionPoint,
-};
+module.exports={LIVE_REQUEST_STATUSES,analyzeLiveRequest,normalizeTrackText};

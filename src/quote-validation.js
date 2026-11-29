@@ -24,7 +24,7 @@ function normalizeQuoteItems(items, catalog) {
     seen.add(i.serviceId);
     if (i.serviceId.startsWith('svc-')) {
       if (!SERVICES.has(i.serviceId.slice(4)) && i.serviceId !== 'svc-general') throw new Error('Unknown service.');
-      return { ...i, quantity: 1, category: 'service' };
+      return { ...i, ...(i.serviceId === 'svc-rental' ? { name: 'Equipment Rental' } : {}), quantity: 1, category: 'service' };
     }
     const eq = catalog.find((e) => e.slug === i.serviceId && e.isActive);
     if (!eq) throw new Error('An equipment item is no longer available. Please refresh the catalog.');

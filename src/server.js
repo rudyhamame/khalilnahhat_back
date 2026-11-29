@@ -981,6 +981,7 @@ app.patch('/api/service-requests/:id/quote', requireAdmin, async (request, respo
   let selectedItems;
   try{selectedItems=require('./booking-negotiation').quoteSelection(serviceRequest,parsed.data);}catch(error){return response.status(409).json({message:error.message});}
   const quoteByServiceId = new Map(parsed.data.items.map((item) => [item.serviceId, item.unitPrice]));
+  { const { withRentalPrice } = require('./quote-totals'); const priced = withRentalPrice(selectedItems, Object.fromEntries(quoteByServiceId)); if (quoteByServiceId.has('svc-rental')) quoteByServiceId.set('svc-rental', priced['svc-rental']); } // Equipment Rental = the sum of the equipment prices
   const hasEveryItem = selectedItems.every((item) => quoteByServiceId.has(item.serviceId));
 
   if (!hasEveryItem || quoteByServiceId.size !== selectedItems.length || parsed.data.items.length !== selectedItems.length) {
@@ -991,7 +992,7 @@ app.patch('/api/service-requests/:id/quote', requireAdmin, async (request, respo
 
   const discountType=parsed.data.discountType||serviceRequest.discountType||'amount';
   const discountValue=parsed.data.discountValue??serviceRequest.discountValue??0;
-  const subtotal=selectedItems.reduce((sum,item)=>sum+Math.round(quoteByServiceId.get(item.serviceId)*100)*item.quantity,0)/100;
+  const subtotal=require('./quote-totals').quoteTotals({items:selectedItems.map(item=>({serviceId:item.serviceId,quantity:item.quantity,unitPrice:quoteByServiceId.get(item.serviceId)}))}).subtotal;
   if((discountType==='percent'&&discountValue>100)||(discountType==='amount'&&discountValue>subtotal))return response.status(400).json({message:'Discount cannot exceed 100% or the services subtotal.'});
   serviceRequest.discountType=discountType;serviceRequest.discountValue=discountValue;
   serviceRequest.items=selectedItems.map(item=>({serviceId:item.serviceId,name:item.name,category:item.category,quantity:item.quantity,unitPrice:quoteByServiceId.get(item.serviceId)}));

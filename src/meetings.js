@@ -137,17 +137,19 @@ function registerMeetings(app, { requireAuth, requireAdmin, BookingModel=Service
     if (!parsed.success) return bad(res,'Choose a call method and enter your contact number.');
     const {purpose,...details} = parsed.data;
     details.meetingPurpose=purpose;
+    // Meet Echo needs an active booking: no appointment can be booked without one.
+    if (!details.bookingRequestId) return res.status(409).json({message:'Meet Echo needs an active booking. Submit a booking request first, then book your appointment from it.'});
     if (details.bookingRequestId) {
       const booking = await BookingModel.findOne({externalId:details.bookingRequestId,userId:req.authUser._id});
       const discussion=booking&&journey.describeRequest(booking).canDiscussAvailability;
-      const planning=booking&&booking.status!==STATUS.CANCELLED; // a meeting about a booking can be scheduled at any stage, not only after the quote
-      if(purpose==='availability'?!discussion:!planning)return res.status(409).json({message:purpose==='availability'?'Availability discussion meetings are only offered for your unavailable booking request.':'This booking is closed, so a meeting can no longer be scheduled for it.'});
+      const planning=booking&&journey.describeRequest(booking).clientCancellable===true; // an active booking (not cancelled, declined or expired): a meeting can be scheduled at any stage, not only after the quote
+      if(purpose==='availability'?!discussion:!planning)return res.status(409).json({message:purpose==='availability'?'Availability discussion meetings are only offered for your unavailable booking request.':'This booking is not active, so a Meet Echo appointment cannot be booked for it. Start a new booking first.'});
     }
     if(purpose==='availability'&&!details.bookingRequestId)return bad(res,'Choose the booking whose availability you want to discuss.');
     const slot = await MeetingModel.findById(req.params.id);
     if (!slot) return notFound(res);
     if(CALL_MODES.includes(slot.mode) && !details.bookingRequestId)return bad(res,'Accept your quote and schedule this call from your booking dashboard.');
-    if (details.bookingRequestId && slot.mode!=='online' && !CALL_MODES.includes(slot.mode)) return bad(res,'Choose a Meet Echo, phone or WhatsApp appointment.');
+    if (details.bookingRequestId && slot.mode!=='online' && slot.mode!=='in-person' && !CALL_MODES.includes(slot.mode)) return bad(res,'Choose a Meet Echo, in-person, phone or WhatsApp appointment.');
     if (details.bookingRequestId && CALL_MODES.includes(slot.mode) && (!details.callMethod || !details.contactPhone)) return bad(res,'Choose a call method and enter your contact number.');
     if (CALL_MODES.includes(slot.mode) && details.callMethod && details.callMethod !== slot.mode) return bad(res,'This slot uses a different call method.');
     await MeetingModel.init();

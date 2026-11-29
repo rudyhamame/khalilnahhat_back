@@ -75,6 +75,37 @@ function registerBookingNegotiation(app,{requireAuth,Model=ServiceRequest,serial
   try{await require('./booking-events-mail').notifyBooking(sr,'booking-quote-updated');}catch(error){console.error('Failed to notify the client of the accepted offer:',error);}
   return res.json({item:serialize(sr,true)});
  });
+ // The administrator modifies the client's offer: the prices typed in the Admin reply column replace the client's offered prices (items without a reply keep the client's price) and become the published quote, sent to the client as the answer to that revision.
+ app.post('/api/service-requests/:id/negotiation/modify',requireAuth,async(req,res)=>{
+  if(!require('./admin-role').isAdminUser(req.authUser))return res.status(403).json({message:'Admins only.'});
+  const {z}=require('zod');
+  const parsed=z.object({items:z.array(z.object({serviceId:z.string().trim().min(1),unitPrice:z.coerce.number().min(0).max(1000000)})).min(1)}).safeParse(req.body||{});
+  if(!parsed.success)return res.status(400).json({message:'Enter a valid price for every item you change.'});
+  const sr=await Model.findOne({externalId:req.params.id});
+  if(!sr||!sr.negotiation||sr.negotiation.resolvedAt)return res.status(404).json({message:'There is no open client offer to modify.'});
+  if(!journey.rule(sr.status).repriceable)return res.status(409).json({message:'This booking can no longer be repriced.'});
+  const offer=sr.negotiation.toObject?sr.negotiation.toObject():sr.negotiation,reply=new Map(parsed.data.items.map(item=>[item.serviceId,item.unitPrice]));
+  if(parsed.data.items.some(item=>item.serviceId==='svc-rental'||!offer.items.some(row=>row.serviceId===item.serviceId)))return res.status(400).json({message:'Reply only to the items of the offer. Equipment Rental is the sum of the equipment.'});
+  if(!offer.items.some(row=>reply.has(row.serviceId)&&Math.round(reply.get(row.serviceId)*100)!==Math.round(Number(row.unitPrice||0)*100)))return res.status(400).json({message:'Change at least one price to modify the offer.'});
+  const at=new Date();
+  const items=offer.items.map(item=>({serviceId:item.serviceId,name:item.name,category:item.category,quantity:item.quantity,unitPrice:reply.has(item.serviceId)?reply.get(item.serviceId):item.unitPrice}));
+  const rental=items.find(item=>item.serviceId==='svc-rental');
+  if(rental)rental.unitPrice=items.filter(item=>!item.serviceId.startsWith('svc-')).reduce((sum,item)=>sum+Math.round(Number(item.unitPrice||0)*100)*item.quantity,0)/100;
+  sr.items=items.map(item=>({...item}));
+  syncOrderSelection(sr);
+  sr.items.forEach((item,index)=>{item.unitPrice=items[index].unitPrice;});
+  sr.status=journey.STATUS.QUOTED;sr.changeRequestedAt=null;sr.reminderSentAt=null;sr.offerDeclinedAt=null;
+  sr.quoteRevision=(sr.quoteRevision||0)+1;
+  const teamPrices=Object.fromEntries([...reply]),modified={...offer,resolvedAt:at,modified:true,teamPrices,teamRepliedAt:at};
+  sr.negotiation=modified;
+  sr.negotiationHistory=(sr.negotiationHistory||[]).map(entry=>entry.revision===modified.revision?{...(entry.toObject?entry.toObject():entry),resolvedAt:at,modified:true,teamPrices,teamRepliedAt:at}:entry);
+  require('./quote-totals').recordQuotePublication(sr,at);
+  sr.expiresAt=new Date(at.getTime()+(sr.validDays||7)*86400000);
+  sr.markModified?.('negotiation');sr.markModified?.('negotiationHistory');
+  try{await sr.save();}catch(error){if(error.name==='VersionError')return res.status(409).json({message:'The booking changed. Reload and try again.'});throw error;}
+  try{await require('./booking-events-mail').notifyBooking(sr,'booking-quote-updated');}catch(error){console.error('Failed to notify the client of the modified offer:',error);}
+  return res.json({item:serialize(sr,true)});
+ });
  // The client declines the offer on the table (the quote as it stands). The booking is NOT cancelled: it stays open, the decline is recorded, and the client can still negotiate or accept.
  app.post('/api/service-requests/:id/decline-offer',requireAuth,async(req,res)=>{
   const sr=await Model.findOne({externalId:req.params.id,userId:req.authUser._id});

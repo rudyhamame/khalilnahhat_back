@@ -136,7 +136,8 @@
     "available",
     "quote_ready",
     "deposit_paid",
-    "booked"
+    "booked",
+    "paid_in_full"
   ],
   "clientStages": {
     "requested": {
@@ -188,6 +189,14 @@
       "label": "Booked",
       "labelAr": "تم الحجز",
       "step": 4,
+      "clientNext": "plan_the_event"
+    },
+    "paid_in_full": {
+      "label": "Paid in full",
+      "labelAr": "مدفوع بالكامل",
+      "adminLabel": "Paid in full",
+      "adminLabelAr": "مدفوع بالكامل",
+      "step": 5,
       "clientNext": "plan_the_event"
     },
     "quote_accepted": {

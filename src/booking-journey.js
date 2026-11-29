@@ -44,7 +44,9 @@ function describeRequest(request){
  const internal=describe(request.status),availability=require('./booking-availability').availabilityFor(request);
  if(!TABLE[request.status]||request.status===STATUS.CANCELLED)return {...internal,clientStatus:null,canDiscussAvailability:false,clientCancellable:false,branches:TABLE[request.status]?branchesOf(request,''):null,...(request.declinedBy==='client'?{path:contract.clientPath.map(key=>({status:key,...contract.clientStages[key]}))}:{})};
  const paid=(request.payments||[]).some(p=>!p.voided&&(p.amountCents||0)>0);
- let stage=internal.isBooked?'booked':paid?'deposit_paid':internal.showsPrices?'quote_ready':availability.status==='unavailable'?'unavailable':availability.status==='available'?'available':'requested';
+ // A booked booking whose whole quote has been received is Paid in full: the final status.
+ const netCents=(request.payments||[]).filter(p=>!p.voided).reduce((sum,p)=>sum+(p.amountCents||0),0),totalCents=Math.round(require('./quote-totals').quoteTotals(request).total*100),settled=internal.isBooked&&totalCents>0&&netCents>=totalCents;
+ let stage=settled?'paid_in_full':internal.isBooked?'booked':paid?'deposit_paid':internal.showsPrices?'quote_ready':availability.status==='unavailable'?'unavailable':availability.status==='available'?'available':'requested';
  let previous=null,previousKey=null; // the status the booking had before the client's edit replaced it, so the app can still show it
  const display=contract.clientStages[stage];
  const path=contract.clientPath.map(key=>key==='available'&&stage==='unavailable'?'unavailable':key).map(key=>({status:key,...contract.clientStages[key]}));

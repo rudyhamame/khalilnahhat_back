@@ -405,13 +405,8 @@
      "type": "multi",
      "options": [
       "dj",
-      "sound",
-      "lighting",
-      "led",
-      "fx",
-      "rental",
-      "corporate",
-      "mc"
+      "mc",
+      "rental"
      ],
      "required": false,
      "short": "Services",
@@ -425,29 +420,9 @@
        "MC hosting",
        "تقديم الحفل"
       ],
-      "sound": [
-       "Sound systems",
-       "أنظمة الصوت"
-      ],
-      "lighting": [
-       "Lighting",
-       "الإضاءة"
-      ],
-      "led": [
-       "LED walls",
-       "شاشات LED"
-      ],
-      "fx": [
-       "Special effects",
-       "المؤثرات الخاصة"
-      ],
       "rental": [
        "Equipment rental",
        "تأجير المعدات"
-      ],
-      "corporate": [
-       "Corporate production",
-       "إنتاج فعاليات الشركات"
       ]
      }
     }

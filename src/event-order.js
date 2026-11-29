@@ -27,7 +27,7 @@ function prepareSubmittedOrder(value,user,lines,catalog){
   const items=normalizeQuoteItems(lines,catalog);
   const equipment=items.filter(item=>!item.serviceId.startsWith('svc-')).map(item=>({id:item.serviceId,name:item.name,quantity:item.quantity}));
   const selectedServices=items.filter(item=>item.serviceId.startsWith('svc-')).map(item=>item.serviceId.slice(4)).filter(id=>id!=='general');
-  if(JSON.stringify([...selectedServices].sort())!==JSON.stringify([...order.services].sort())||JSON.stringify(equipment.map(item=>[item.id,item.quantity]).sort())!==JSON.stringify(order.equipment.map(item=>[item.id,item.quantity]).sort()))throw Object.assign(new Error('Order selections changed. Please review your equipment and services again.'),{status:400});
+  if(JSON.stringify([...selectedServices].sort())!==JSON.stringify(order.services.filter(id=>['dj','mc','rental'].includes(id)).sort())||JSON.stringify(equipment.map(item=>[item.id,item.quantity]).sort())!==JSON.stringify(order.equipment.map(item=>[item.id,item.quantity]).sort()))throw Object.assign(new Error('Order selections changed. Please review your equipment and services again.'),{status:400});
   order.equipment=equipment;
   return {order,event:legacy.data,items};
 }

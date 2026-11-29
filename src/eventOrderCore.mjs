@@ -158,6 +158,8 @@ export function customerNameParts(customer={}) {
 }
 export function normalizeEventOrder(input) {
   input={...input,customer:{...input?.customer,...customerNameParts(input?.customer)}};
+  // Only DJ, MC and Equipment Rental are services; an older draft's Sound/Lighting/LED/Effects/Corporate entries were equipment groups and become Equipment Rental.
+  if(Array.isArray(input.services))input.services=[...new Set(input.services.map(id=>['dj','mc','rental'].includes(id)?id:'rental'))];
   const order=createEventOrder();
   order.accountDetailsImported=input?.accountDetailsImported===true;
   for(const field of fields){const value=getPath(input,field.key);if(value!==undefined&&validValue(field,value))put(order,field.key,Array.isArray(value)?[...new Set(value)]:value);}

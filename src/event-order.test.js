@@ -33,7 +33,7 @@ test('server retains full brief, enforces identity and selections, and cannot re
   const user={firstName:'Verified',lastName:'Client',email:'verified@example.invalid',phoneNumber:'4165550123',phoneContact:'call',company:'Verified Company'};
   const result=core.prepareSubmittedOrder(order,user,[{serviceId:'svc-dj',name:'DJ',category:'service',quantity:1}],[]);
   assert.equal(result.order.customer.firstName,'Verified');assert.equal(result.order.event.setup.requirements.length,2800);assert.equal(result.event.setupRequirements.length,2000);assert.equal(result.order.status,undefined);assert.equal(result.order.price,undefined);
-  assert.throws(()=>core.prepareSubmittedOrder(order,user,[{serviceId:'svc-lighting',name:'Lighting',category:'service',quantity:1}],[]),/selections changed/);
+  assert.throws(()=>core.prepareSubmittedOrder(order,user,[{serviceId:'svc-lighting',name:'Lighting',category:'service',quantity:1}],[]),/selections changed|Unknown service/);
 });
 test('reference links are metadata, not fetched, and non-HTTPS references are rejected',()=>{
   const field=core.fields.find(field=>field.key==='references.images');assert.equal(core.validValue(field,['https://example.invalid/inspiration.jpg']),true);assert.equal(core.validValue(field,['javascript:alert(1)']),false);
@@ -52,7 +52,7 @@ test('uploaded event document hashes use the same validated SHA-256 field',()=>{
 
 test('quote questionnaire asks only what the brief lists plus language and dialect',()=>{
   const keys=core.fields.filter(field=>!field.hidden).map(field=>field.key).sort();
-  const brief=['customer.firstName','customer.lastName','customer.email','customer.phone','customer.contactMethod','customer.phoneContact','customer.company','event.type','event.date','event.startTime','event.endTime','event.guestCount','event.venue.name','event.venue.address','event.venue.city','event.venue.postalCode','event.venue.country','event.venue.addressDetails','event.venue.setting','event.setup.requirements','services','music.djRequested','music.mcRequested','rental.requested','references.images','additional.notes'].sort();
+  const brief=['customer.firstName','customer.lastName','customer.email','customer.phone','customer.contactMethod','customer.phoneContact','customer.company','event.type','event.date','event.startTime','event.endTime','event.guestCount','event.venue.name','event.venue.address','event.venue.city','event.venue.postalCode','event.venue.province','event.venue.country','event.venue.addressDetails','event.venue.setting','event.setup.requirements','services','music.djRequested','music.mcRequested','rental.requested','references.images','additional.notes'].sort();
   assert.deepEqual(keys,brief);
 });
 

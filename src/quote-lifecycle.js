@@ -199,6 +199,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
       if (!reset) sr.quoteRevision = (sr.quoteRevision||0)+1;
     }
     if(servicePatches.length){
+      sr.items=(sr.items||[]).filter(item=>!item.serviceId.startsWith('svc-')||['svc-dj','svc-mc','svc-rental','svc-general'].includes(item.serviceId)); // old equipment-group lines (svc-sound...) are not services
       const ids=(rentalDisabled||patches.some(patch=>patch.path==='services'))?eventOrder.fields.find(field=>field.key==='services').options:[...SERVICE_CHOICES.values()];
       for(const id of ids){const serviceId=`svc-${id}`;
         if(!(next.services||[]).includes(id))sr.items=(sr.items||[]).filter(item=>item.serviceId!==serviceId);

@@ -104,6 +104,18 @@ function registerMeetings(app, { requireAuth, requireAdmin, BookingModel=Service
     res.status(201).json({ items: items.map(publicSlot) });
   });
 
+  // Edit an OPEN time (when, how long, how). A booked meeting is the client's: cancel it or let the client reschedule it.
+  app.patch('/api/meetings/slots/:id', requireAdmin, async (req, res) => {
+    const parsed = z.object({
+      start: z.coerce.date().optional(), durationMin: z.coerce.number().int().min(5).max(240).optional(),
+      mode: z.enum(['online', 'in-person', ...CALL_MODES]).optional(), location: z.string().trim().max(300).optional(),
+    }).safeParse(req.body);
+    if (!parsed.success) return bad(res, 'Slot payload failed validation.');
+    if (parsed.data.start && parsed.data.start <= new Date()) return bad(res, 'Choose a time in the future.');
+    const slot = await Meeting.findOneAndUpdate({ _id: req.params.id, status: 'open' }, { $set: parsed.data }, { new: true });
+    return slot ? res.json({ item: publicSlot(slot) }) : res.status(409).json({ message: 'Only open times can be edited.' });
+  });
+
   app.delete('/api/meetings/slots/:id', requireAdmin, async (req, res) => {
     const r = await Meeting.deleteOne({ _id: req.params.id, status: 'open' });
     return r.deletedCount ? res.json({ ok: true }) : res.status(409).json({ message: 'Only open slots can be removed. Cancel a booked meeting first.' });

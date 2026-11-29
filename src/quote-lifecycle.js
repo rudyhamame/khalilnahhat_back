@@ -47,10 +47,22 @@ async function deleteBooking(sr, { EventBooking, Meeting, remove }, { includePay
   return { deleted: Boolean(removed), cloudinaryCleanupPending: Boolean(removed?.cloudinaryCleanupPending) };
 }
 
-function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Model = ServiceRequest, sendDecision = sendBookingDecision, sendRequested = sendBookingRequested, notify = notifyBooking, loadEquipment = () => require('./equipment').Equipment.find({isActive:true}).lean() }) {
+function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Model = ServiceRequest, sendDecision = sendBookingDecision, sendRequested = sendBookingRequested, notify = notifyBooking, deleteRequest, loadEquipment = () => require('./equipment').Equipment.find({isActive:true}).lean() }) {
   const find = (id) => Model.findOne({ externalId: id });
   const notFound = (res) => res.status(404).json({ message: 'Service request not found.' });
   const own = (req, sr) => sr && String(sr.userId) === String(req.authUser._id);
+  const removeBooking=deleteRequest||((sr,options)=>{
+    const {EventBooking}=require('./payments'),{Meeting}=require('./meetings'),permanent=require('./permanent-deletion');
+    return deleteBooking(sr,{EventBooking,Meeting,remove:filter=>permanent.remove(Model,filter)},options);
+  });
+  app.post('/api/service-requests/:id/client-delete',requireAuth,async(req,res)=>{
+    const sr=await find(req.params.id);
+    if(!own(req,sr))return notFound(res);
+    if(req.body?.confirmation!=='DELETE')return res.status(400).json({message:'Confirm that you want to permanently delete this booking.'});
+    try{return res.json(await removeBooking(sr,{includePayments:false}));}
+    catch(error){if(error.status===409)return res.status(409).json({message:error.message,code:error.code});throw error;}
+  });
+
 
   app.post('/api/service-requests/:id/admin-review', requireAdmin, async (req, res) => {
     const parsed = z.object({ decision: z.enum(['accept', 'decline', 'unavailable']), reason:z.string().trim().max(2000).optional(), quoteRevision:z.number().int().nonnegative().optional() }).safeParse(req.body);

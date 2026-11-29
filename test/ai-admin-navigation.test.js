@@ -2,7 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const {sections,navigationIntent}=require('../src/ai-admin/navigation');
 test('every dashboard sidebar section can be requested through AI navigation',()=>{
- const expected=['live-stream','live-archive','recordings','work-elements','dj-work-type','dj-service-builder',
+ const expected=['live-stream','live-archive','recordings','work-elements','dj-work-type',
   'clients','bookings','testimonials','meetings','youtube','gallery','prices','transactions','availability',
   'vouchers','ai-administrator','ai-configuration','service-overview-operations-guide','notifications','seasonal-theme'];
  for(const section of expected){

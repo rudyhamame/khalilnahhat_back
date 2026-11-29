@@ -10,15 +10,9 @@ function fixture(overrides={}){
  async function request(path,body={}){const result={status:200};const response={set(){},status(code){result.status=code;return this;},json(data){result.body=data;return result;}};await routes.get('/api/live-stream/webrtc/'+path)({body},response,()=>{result.next=true;});return result;}
  return {request,calls,recordings,get current(){return current;}};
 }
-test('OVH prepares the selected running order in the exact reserved room while offline',async()=>{
- const calls=[];const f=fixture({prepareSetList:async id=>({id,install:async room=>calls.push({id,room})})});
- const response=await f.request('go-live',{transport:'ovh',setListId:'livestream',saveRecording:false});
- assert.equal(response.status,201);assert.deepEqual(calls,[{id:'livestream',room:response.body.roomName}]);assert.equal(f.current.liveSetListId,'livestream');assert.equal(f.current.isLive,false);
-});
-test('OVH releases its offline reservation if the set list cannot be installed',async()=>{
- const f=fixture({prepareSetList:async()=>({id:'livestream',install:async()=>{throw Error('Set list unavailable');}})});
- const response=await f.request('go-live',{transport:'ovh',setListId:'livestream',saveRecording:false});
- assert.equal(response.status,503);assert.equal(f.current.obsRoomName,'');assert.equal(response.body.token,undefined);
+test('OVH starts without a music plan dependency',async()=>{
+ const f=fixture();const response=await f.request('go-live',{transport:'ovh',title:'Live',saveRecording:false});
+ assert.equal(response.status,201);assert.equal(f.current.liveSetListId,undefined);assert.equal(f.current.isLive,false);
 });
 test('OVH ignores recording requests and only received media becomes live',async()=>{
  const f=fixture();const result=await f.request('go-live',{transport:'ovh',title:'Test set',saveRecording:true});assert.equal(result.status,201);assert.equal(result.body.transport,'ovh');assert.deepEqual(result.body.recording,{mode:'none'});assert.equal(f.current.isLive,false);assert.equal(f.recordings.length,0);assert.equal(f.current.obsSaveRecording,false);assert.equal(f.calls.find(c=>c.route==='sessions').options.body.saveRecording,false);assert.match(result.body.url,/\/whip$/);assert.equal(result.body.item.token,undefined);

@@ -38,8 +38,9 @@ async function sweepQuotes({notifications=notificationEmails,Model=ServiceReques
 // Permanently removes a booking, and with it everything the client sees of it. It also releases what the booking held: its date and
 // equipment (the confirmed-booking record) and any call booked for it. Uploaded files are cleaned up by the shared permanent-deletion path.
 // A booking with recorded payments is refused: void them first, so a financial record is never lost by accident.
-async function deleteBooking(sr, { EventBooking, Meeting, remove }) {
-  if ((sr.payments || []).some((payment) => !payment.voided)) throw Object.assign(new Error('This booking has recorded payments. Void them first, then delete it.'), { status: 409 });
+async function deleteBooking(sr, { EventBooking, Meeting, remove }, { includePayments = false } = {}) {
+  // Recorded payments block a delete unless the administrator explicitly confirms deleting the booking together with them.
+  if (!includePayments && (sr.payments || []).some((payment) => !payment.voided)) throw Object.assign(new Error('This booking has recorded payments. Void them first, then delete it.'), { status: 409, code: 'HAS_PAYMENTS' });
   await EventBooking.deleteOne({ requestId: sr.externalId });
   await Meeting.updateMany({ bookingRequestId: sr.externalId }, { status: 'open', bookedBy: null, bookedByName: '', bookedByEmail: '', topic: '', bookingRequestId: null, callMethod: '', contactPhone: '', reminderSentAt: null });
   const removed = await remove({ externalId: sr.externalId });
@@ -368,11 +369,11 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     if (!sr) return notFound(res);
     try {
       const { EventBooking } = require('./payments'), { Meeting } = require('./meetings'), permanent = require('./permanent-deletion');
-      const result = await deleteBooking(sr, { EventBooking, Meeting, remove: (filter) => permanent.remove(Model, filter) });
+      const result = await deleteBooking(sr, { EventBooking, Meeting, remove: (filter) => permanent.remove(Model, filter) }, { includePayments: req.body?.includePayments === true });
       console.info('Booking deleted by an administrator:', sr.externalId);
       return res.json(result);
     } catch (error) {
-      if (error.status === 409) return res.status(409).json({ message: error.message });
+      if (error.status === 409) return res.status(409).json({ message: error.message, ...(error.code ? { code: error.code } : {}) });
       throw error;
     }
   });

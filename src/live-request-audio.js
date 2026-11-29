@@ -1,7 +1,6 @@
 const {randomUUID}=require('node:crypto');
 const {songMetadataFields}=require('./youtube-metadata');
 const STALE_MS=10*60*1000;
-function audioFields(item){return {audioUrl:item.audioUrl||'',audioPublicId:item.audioPublicId||'',audioOriginalName:item.audioOriginalName||'',audioPreparation:item.audioPreparation||'',audioConversionStartedAt:item.audioConversionStartedAt||null,audioError:item.audioError||''};}
 function registerLiveRequestAudio(app,{requireAdmin,LiveRequest,convert,metadata,upload,serialize,logger=console}){
  const running=new Set();let claiming=false;
  const process=async item=>{
@@ -45,4 +44,4 @@ function registerLiveRequestAudio(app,{requireAdmin,LiveRequest,convert,metadata
  });
  return {idle:()=>Promise.all([...running])};
 }
-module.exports={registerLiveRequestAudio,audioFields,STALE_MS};
+module.exports={registerLiveRequestAudio,STALE_MS};

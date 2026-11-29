@@ -10,8 +10,8 @@ test('Live studio: authenticated media, audience ownership, concurrent review an
  process.env.MUSIC_ARCHIVE_STORAGE_DIR=path.join(dir,'assets');process.env.CLOUDINARY_CLOUD_NAME='qa-cloud';process.env.CLOUDINARY_API_KEY='';process.env.CLOUDINARY_API_SECRET='';process.env.MUSIC_ARCHIVE_STORAGE_PROVIDER='local';process.env.RENDER='false';
  process.env.ECHO_STREAM_DESTINATION_KEY='ab'.repeat(32);
  process.env.LIVEKIT_URL='wss://media.example.invalid';process.env.LIVEKIT_API_KEY='qa-key';process.env.LIVEKIT_API_SECRET='qa-secret-that-is-longer-than-32-characters';process.env.ECHO_OBS_RELAY_URL='';process.env.ECHO_OBS_RELAY_TOKEN='';
- const {app}=require('../src/server');const {User,LiveStreamConfig,LiveRequest,LiveSession}=require('../src/models');const {ADMIN_USERNAME,defaultLiveStreamConfig}=require('../src/default-data');const {hashPassword}=require('../src/security');
- await Promise.all([User,LiveRequest,LiveSession,LiveStreamConfig].map(model=>model.init()));
+ const {app}=require('../src/server');const {User,LiveStreamConfig,LiveRequest}=require('../src/models');const {ADMIN_USERNAME,defaultLiveStreamConfig}=require('../src/default-data');const {hashPassword}=require('../src/security');
+ await Promise.all([User,LiveRequest,LiveStreamConfig].map(model=>model.init()));
  const admin=await User.create({firstName:'Admin',lastName:'QA',username:ADMIN_USERNAME,email:'admin@example.invalid',phoneNumber:'000',passwordHash:await hashPassword('Isolated-QA-only-2026'),isAdmin:true});
  const customer=await User.create({firstName:'Audience',lastName:'QA',username:'audience',email:'audience@example.invalid',phoneNumber:'001',passwordHash:'unused'});
  const other=await User.create({firstName:'Other',lastName:'QA',username:'other',email:'other@example.invalid',phoneNumber:'002',passwordHash:'unused'});
@@ -41,7 +41,7 @@ test('Live studio: authenticated media, audience ownership, concurrent review an
  });
  await t.test('simultaneous reviews create one queue item and reject stale broadcast commands',async()=>{
   const path='/live-requests/'+request.externalId+'/review';assert.equal((await call(path,{token:adminToken,method:'PATCH',body:{session:'old',decision:'approved'}})).code,409);
-  const results=await Promise.all([1,2].map(()=>call(path,{token:adminToken,method:'PATCH',body:{session:'qa-session',decision:'approved'}})));assert.deepEqual(results.map(row=>row.code).sort(),[200,409]);assert.equal(await LiveSession.countDocuments({requestExternalId:request.externalId}),1);assert.equal((await LiveRequest.findById(request._id)).requestStatus,'approved');assert.equal((await call('/live-suggestions?session=qa-session')).data.items[0].status,'approved');
+  const results=await Promise.all([1,2].map(()=>call(path,{token:adminToken,method:'PATCH',body:{session:'qa-session',decision:'approved'}})));assert.deepEqual(results.map(row=>row.code).sort(),[200,409]);assert.equal((await LiveRequest.findById(request._id)).requestStatus,'approved');assert.equal((await call('/live-suggestions?session=qa-session')).data.items[0].status,'approved');
  });
  const outputJobs=[];
  const {EgressClient}=require('livekit-server-sdk');

@@ -198,10 +198,10 @@
       "step": 2
     },
     "best_offer_requested": {
-      "label": "Client asked for best offer",
-      "labelAr": "طلب العميل أفضل عرض",
-      "adminLabel": "Client asked for best offer",
-      "adminLabelAr": "طلب العميل أفضل عرض",
+      "label": "Offer sent",
+      "labelAr": "تم إرسال العرض",
+      "adminLabel": "Client sent an offer",
+      "adminLabelAr": "أرسل العميل عرضاً",
       "step": 2
     },
     "cancelled_by_client": {

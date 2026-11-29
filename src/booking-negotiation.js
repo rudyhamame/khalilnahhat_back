@@ -54,7 +54,7 @@ function registerBookingNegotiation(app,{requireAuth,Model=ServiceRequest,serial
   sr.negotiation=proposal;
   sr.negotiationHistory=[...(sr.negotiationHistory||[]),proposal];
   sr.changeRequest=proposal.message||'Client proposed item prices and selections.';
-  if(sr.quotedAt)sr.status=journey.STATUS.CHANGES_REQUESTED;
+  if(sr.quotedAt){sr.status=journey.STATUS.CHANGES_REQUESTED;sr.changeRequestedAt=new Date();} // the pipeline shows "Offer sent" with this time
   try{await sr.save();}catch(error){if(error.name==='VersionError')return res.status(409).json({message:'The booking changed. Refresh before sending your offer.'});throw error;}
   return res.json({item:serialize(sr,false)});
  });

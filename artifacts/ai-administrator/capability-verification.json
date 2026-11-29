@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-24T21:55:33.672Z",
+  "generatedAt": "2026-11-29T14:57:24.747Z",
   "database": "isolated ephemeral MongoDB replica set",
-  "registered": 88,
+  "registered": 87,
   "verifiedCapabilities": [
     "administrator_open_section"
   ],
@@ -81,7 +81,6 @@
     "notification_template_update",
     "notification_template_preview",
     "ai_configuration_update",
-    "dj_service_set_update",
     "availability_read",
     "availability_block_update",
     "work_elements_read",

@@ -95,7 +95,6 @@
         "event.venue.addressDetails",
         "event.venue.city",
         "event.venue.postalCode",
-        "event.venue.country",
         "event.venue.setting"
       ]
     ],

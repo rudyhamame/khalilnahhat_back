@@ -195,9 +195,10 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     const history = [...(sr.modificationHistory || [])];
     const before = (entry) => entry.before || entry.order; // entries saved by the first version kept only "order"
     let index = Number.isInteger(req.body?.index) ? req.body.index : -1;
-    if (index < 0) history.forEach((entry, i) => { if (!entry.undoneAt && before(entry)) index = i; });
+    if (index < 0) history.forEach((entry, i) => { if (!entry.undoneAt && entry.source!=='personal-info' && before(entry)) index = i; });
     const entry = history[index];
     if (!entry || entry.undoneAt || !before(entry) || sr.status === STATUS.CANCELLED) return res.status(409).json({ message: 'There is no modification to undo.' });
+    if(entry.source==='personal-info')return res.status(409).json({message:'Personal info can only be changed from the Personal info tab.'});
     if ((sr.payments || []).some(p => !p.voided)) return res.status(409).json({ message: 'This booking has a payment. Contact us to change it.' });
     const after = entry.after || (history[index + 1] && before(history[index + 1])) || (sr.order.toObject ? sr.order.toObject() : sr.order);
     const next = structuredClone(sr.order.toObject ? sr.order.toObject() : sr.order);

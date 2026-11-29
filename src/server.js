@@ -407,7 +407,7 @@ function serializeServiceRequest(serviceRequest, includeQuote = true) {
     createdAt: serviceRequest.createdAt,
     quotedAt: serviceRequest.quotedAt,
     modifiedAt: serviceRequest.modifiedAt,
-    modifications: (serviceRequest.modificationHistory || []).map((entry) => ({ at: entry.at, undone: Boolean(entry.undoneAt), undoneAt: entry.undoneAt || null, canUndo: !entry.undoneAt && Boolean(entry.before || entry.order), changes: require('./order-diff').orderChanges(entry.before, entry.after) })), // one per saved modification, oldest first; an undone one stays, struck through
+    modifications: (serviceRequest.modificationHistory || []).map((entry) => ({ at: entry.at, undone: Boolean(entry.undoneAt), undoneAt: entry.undoneAt || null, canUndo: entry.source!=='personal-info' && !entry.undoneAt && Boolean(entry.before || entry.order), changes: require('./order-diff').orderChanges(entry.before, entry.after) })), // one per saved modification, oldest first; an undone one stays, struck through
     acceptedAt: serviceRequest.acceptedAt,
     changeRequestedAt: serviceRequest.changeRequestedAt, cancelledAt: serviceRequest.cancelledAt, declinedBy: serviceRequest.declinedBy,
     ...(isQuoted || includeQuote ? quoteTotals(serviceRequest) : {}),
@@ -909,13 +909,12 @@ app.patch('/api/auth/profile', async (request, response) => {
   if (body.phoneContact !== undefined && !['', 'whatsapp-text', 'whatsapp-call', 'sms', 'call'].includes(body.phoneContact)) return response.status(400).json({ message: 'Choose WhatsApp text, WhatsApp call, text message or phone call.' });
   if (body.emailNotifications !== undefined && typeof body.emailNotifications !== 'boolean') return response.status(400).json({ message: 'Notifications must be on or off.' });
   if (body.skipHome !== undefined && typeof body.skipHome !== 'boolean') return response.status(400).json({ message: 'Skip home must be on or off.' });
-  for (const [key, value] of Object.entries({ firstName, lastName, phoneNumber, company, preferredContact: body.preferredContact, phoneContact: body.phoneContact, emailNotifications: body.emailNotifications, skipHome: body.skipHome })) if (value !== undefined) user[key] = value;
-  await user.save();
-  return response.json({ user: serializeUser(user) });
+  const updated=await require('./booking-profile').saveProfileAndBookings(user._id,{firstName,lastName,phoneNumber,company,preferredContact:body.preferredContact,phoneContact:body.phoneContact,emailNotifications:body.emailNotifications,skipHome:body.skipHome});
+  return response.json({user:serializeUser(updated)});
 });
 
 require('./account-avatar').register(app, { authFromRequest, User });
-require('./account-email').register(app, { authFromRequest, User, serializeUser, sendMail:require('./brevo').sendSimpleEmail });
+require('./account-email').register(app, { authFromRequest, User, Booking:ServiceRequest, serializeUser, sendMail:require('./brevo').sendSimpleEmail });
 require('./account-deletion').registerAccountDeletion(app,{
   requireAuth,
   deleteAccount:require('./account-deletion').createAccountDeletion({

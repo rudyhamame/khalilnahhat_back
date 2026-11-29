@@ -7,7 +7,7 @@ const Challenge=mongoose.models.AccountEmailChange||mongoose.model('AccountEmail
 },{versionKey:false}));
 const address=z.string().trim().toLowerCase().email('Enter a valid email address.').max(254);
 const hash=(id,email,code)=>crypto.createHash('sha256').update(`${id}:${email}:${code}`).digest('hex');
-function register(app,{authFromRequest,User,serializeUser,sendMail,now=Date.now,randomCode=()=>String(crypto.randomInt(100000,1000000))}){
+function register(app,{authFromRequest,User,Booking,serializeUser,sendMail,now=Date.now,randomCode=()=>String(crypto.randomInt(100000,1000000))}){
  const wrap=handler=>async(req,res)=>{try{
   const user=await authFromRequest(req);if(!user||user.isBlocked)return res.status(401).json({message:'Sign in to change your email address.'});
   res.set('Cache-Control','no-store');await handler(req,res,user);
@@ -38,6 +38,7 @@ function register(app,{authFromRequest,User,serializeUser,sendMail,now=Date.now,
    if(consumed.deletedCount!==1)return fail('This code has already been used.');
    updated=await User.findOneAndUpdate({_id:user._id,email:row.previousEmail,isBlocked:{$ne:true}},{$set:{email,emailVerified:true,verifyTokenHash:'',verifyExpires:null,resetTokenHash:'',resetExpires:null}},{session,returnDocument:'after'});
    if(!updated)return fail('Your account changed. Request a new code.',409);
+   await require('./booking-profile').syncBookingProfile(updated,{Booking,session,now});
   });}finally{await session.endSession();}
   res.json({user:serializeUser(updated)});
  }));

@@ -28,7 +28,9 @@ function registerMeetingRoom(app, { requireAuth, Meeting, Booking, env = process
     if(req.path.startsWith('/api/bookings/')){
       const booking=Booking&&await Booking.findOne({externalId:req.params.id,...(!req.authUser.isAdmin?{userId:req.authUser._id}:{})});
       if(!booking){res.status(404).json({message:'Booking not found.'});return null;}
-      return {role:req.authUser.isAdmin?'host':'guest',name:req.authUser.isAdmin?'Khalil':req.authUser.firstName||booking.customerName||'Client',bookingId:booking.externalId,meeting:{id:booking.externalId,bookedByName:booking.customerName,topic:booking.requestNumber||booking.externalId}};
+      // The booking's latest booked appointment: once it has ended, the administrator can no longer call the client.
+      const appointment=await Meeting.findOne({bookingRequestId:booking.externalId,status:'booked'}).sort({start:-1});
+      return {role:req.authUser.isAdmin?'host':'guest',appointment:appointment?{start:appointment.start,durationMin:appointment.durationMin}:null,name:req.authUser.isAdmin?'Khalil':req.authUser.firstName||booking.customerName||'Client',bookingId:booking.externalId,meeting:{id:booking.externalId,bookedByName:booking.customerName,topic:booking.requestNumber||booking.externalId}};
     }
     if (!mongoose.isValidObjectId(req.params.id)) { res.status(404).json({ message: 'Meeting not found.' }); return null; }
     let meeting = await Meeting.findById(req.params.id);
@@ -63,7 +65,7 @@ function registerMeetingRoom(app, { requireAuth, Meeting, Booking, env = process
   });
   app.get(routes(''), requireAuth, async (req, res) => {
     const ctx = await access(req, res,true); if (!ctx) return;
-    res.set('Cache-Control', 'no-store').json({ bookingId:ctx.bookingId||null, role: ctx.role, name: ctx.name, meeting: { id: ctx.meeting.id, start: ctx.meeting.start, durationMin: ctx.meeting.durationMin, topic: ctx.meeting.topic, clientName: ctx.meeting.bookedByName,clientJoinedAt:ctx.meeting.clientJoinedAt||null }, iceServers: iceServers(env) });
+    res.set('Cache-Control', 'no-store').json({ bookingId:ctx.bookingId||null, appointment: ctx.appointment||null, role: ctx.role, name: ctx.name, meeting: { id: ctx.meeting.id, start: ctx.meeting.start, durationMin: ctx.meeting.durationMin, topic: ctx.meeting.topic, clientName: ctx.meeting.bookedByName,clientJoinedAt:ctx.meeting.clientJoinedAt||null }, iceServers: iceServers(env) });
   });
   app.post('/api/meetings/:id/end',requireAuth,async(req,res)=>{
     if(!req.authUser?.isAdmin)return res.status(403).json({message:'Only the host can end a meeting.'});
@@ -92,6 +94,7 @@ function registerMeetingRoom(app, { requireAuth, Meeting, Booking, env = process
     const ctx = await access(req, res); if (!ctx) return;
     const { type, data } = req.body || {};
     if (!['offer', 'answer', 'candidate', 'hangup', 'decline'].includes(type)) return res.status(400).json({ message: 'Invalid signal.' });
+    if (type === 'offer' && ctx.role === 'host' && !data?.renegotiate && ctx.appointment && new Date(ctx.appointment.start).getTime() + (ctx.appointment.durationMin || 30) * 60000 < now()) return res.status(409).json({ message: 'The appointment has ended, so a call can no longer be started.' });
     const size = JSON.stringify(data ?? null).length;
     if (size > 20000) return res.status(413).json({ message: 'Signal too large.' });
     const room = roomOf(roomKey(req)), queue = room.signals[other(ctx.role)];

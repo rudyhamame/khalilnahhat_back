@@ -709,7 +709,13 @@
             "shortAr": "المقاطعة",
             "options": [
               "Ontario"
-            ]
+            ],
+            "optionNames": {
+              "Ontario": [
+                "Ontario",
+                "أونتاريو"
+              ]
+            }
           },
           {
             "key": "event.venue.country",
@@ -722,7 +728,13 @@
             "shortAr": "الدولة",
             "options": [
               "Canada"
-            ]
+            ],
+            "optionNames": {
+              "Canada": [
+                "Canada",
+                "كندا"
+              ]
+            }
           },
           {
             "key": "event.venue.addressDetails",

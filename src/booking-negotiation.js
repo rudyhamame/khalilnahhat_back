@@ -32,6 +32,9 @@ function normalizeOffer(lines,catalog,currentItems=[]){
   return {serviceId:line.serviceId,name:row.name,category:row.category,quantity:line.quantity,unitPrice:line.unitPrice};
  });
  equipmentDemand(items,catalog.equipment);
+ // Equipment Rental is the sum of the offered equipment prices, whatever the client sent for it.
+ const rental=items.find(item=>item.serviceId==='svc-rental');
+ if(rental)rental.unitPrice=items.filter(item=>!item.serviceId.startsWith('svc-')).reduce((sum,item)=>sum+Math.round(Number(item.unitPrice||0)*100)*item.quantity,0)/100;
  return items;
 }
 function registerBookingNegotiation(app,{requireAuth,Model=ServiceRequest,serialize,loadCatalog=loadNegotiationCatalog}){

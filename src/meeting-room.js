@@ -77,9 +77,12 @@ function registerMeetingRoom(app, { requireAuth, Meeting, Booking, env = process
     const room = roomOf(roomKey(req)), after = Number(req.query.signal) || 0, afterMessage = Number(req.query.message) || 0;
     room.seen[ctx.role] = now();
     const mine = room.signals[ctx.role];
+    const appointment=ctx.appointment,start=appointment?new Date(appointment.start).getTime():NaN,end=start+(appointment?.durationMin||30)*60000;
+    const presenceVisible=ctx.role==='host'||Number.isFinite(start)&&now()>=start&&now()<=end;
     for(const item of room.messages){if(item.from!==ctx.role&&!item.deliveredAt){item.deliveredAt=new Date(now()).toISOString();item.revision=++room.seq;}}
     res.set('Cache-Control', 'no-store').json({
-      peerOnline: now() - room.seen[other(ctx.role)] < 8000,
+      peerOnline: presenceVisible ? now() - room.seen[other(ctx.role)] < 8000 : null,
+      presenceVisible,appointment:ctx.appointment||null,
       clientJoinedAt:ctx.meeting.clientJoinedAt||null,
       // Call-setup signals go stale after a minute, and the administrator never receives a call offer: a refreshed page must not ring from an old offer.
       signals: mine.filter(item => {

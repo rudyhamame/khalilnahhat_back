@@ -10,7 +10,7 @@ async function boot(clock){
   const users={host:{_id:new mongoose.Types.ObjectId(),isAdmin:true,firstName:'Khalil'},guest:{_id:clientId,firstName:'Ana'},stranger:{_id:stranger,firstName:'X'},host2:{_id:new mongoose.Types.ObjectId(),isAdmin:true,firstName:'Other admin'}};
   const app=express();app.use(express.json());
   let row={...meeting,clientJoinedAt:null,attendanceTrackingStartedAt:new Date(start.getTime()-3600000)};
-  const Model={findOne:()=>({sort:async()=>({start,durationMin:30})}),findById:async()=>row?{...row}:null,find:async()=>row?[{...row}]:[],updateOne:async(query,update)=>{if(!row||row.status!=='booked'||row.clientJoinedAt||String(row.bookedBy)!==String(query.bookedBy))return {matchedCount:0};Object.assign(row,update.$set);return {matchedCount:1};},findOneAndDelete:async query=>{assert.equal(query.status,'booked');assert.equal(query.mode,'online');assert.deepEqual(query.clientJoinedAt,{$type:'date'});if(!row||!row.clientJoinedAt)return null;const previous=row;row=null;return previous;}};
+  const Model={findOne:()=>({sort:async()=>clock.appointment===false?null:({start,durationMin:30})}),findById:async()=>row?{...row}:null,find:async()=>row?[{...row}]:[],updateOne:async(query,update)=>{if(!row||row.status!=='booked'||row.clientJoinedAt||String(row.bookedBy)!==String(query.bookedBy))return {matchedCount:0};Object.assign(row,update.$set);return {matchedCount:1};},findOneAndDelete:async query=>{assert.equal(query.status,'booked');assert.equal(query.mode,'online');assert.deepEqual(query.clientJoinedAt,{$type:'date'});if(!row||!row.clientJoinedAt)return null;const previous=row;row=null;return previous;}};
   registerMeetingRoom(app,{requireAuth:(req,_res,next)=>{req.authUser=users[req.get('x-user')];next();},Meeting:Model,Booking:{findOne:async query=>query.externalId==='ECHO-ROOM'&&(!query.userId||String(query.userId)===String(clientId))?{externalId:'ECHO-ROOM',customerName:'Ana Client'}:null},now:()=>clock.t});
   const server=await new Promise(r=>{const s=app.listen(0,()=>r(s));});const base=`http://127.0.0.1:${server.address().port}/api/meetings/${id}/room`;
   const incoming=async who=>fetch(`http://127.0.0.1:${server.address().port}/api/meetings/room/incoming`,{headers:{'x-user':who}});
@@ -92,7 +92,7 @@ test('only the host can end an attended meeting; ending deletes it without reope
   const guest=await(await app.bookingCall('guest')).json();assert.equal(guest.bookingId,'ECHO-ROOM');assert.equal(guest.role,'guest');assert.ok(guest.iceServers.length);
   assert.equal((await(await app.bookingCall('host')).json()).role,'host');
   assert.equal(app.meeting().clientJoinedAt,null);
-  await app.bookingCall('host','/poll');assert.equal((await(await app.bookingCall('guest','/poll')).json()).peerOnline,true);
+  await app.bookingCall('host','/poll');assert.equal((await(await app.bookingCall('guest','/poll')).json()).peerOnline,null); // before the appointment starts, admin presence is private
   assert.equal((await app.bookingCall('guest','/message',{text:'Can we discuss my booking?'})).status,201);
   const hostPoll=await(await app.bookingCall('host','/poll')).json();assert.equal(hostPoll.messages[0].text,'Can we discuss my booking?');
   const after=hostPoll.messageCursor;assert.deepEqual((await(await app.bookingCall('host',`/poll?message=${after}`)).json()).messages,[]);
@@ -158,5 +158,18 @@ test('client offers never ring the host; camera renegotiation cannot become a ne
    poll=await(await call('host','/poll?signal=0')).json();assert.ok(!poll.signals.some(s=>s.type==='offer'));
    assert.equal((await call('guest','/signal',{type:'offer',data:{sdp:'stale-update',kind:'video',renegotiate:true}})).status,403);
   }
+ }finally{app.close();}
+});
+
+test('client polls cannot reveal admin presence without an appointment or outside its exact period',async()=>{
+ const clock={t:start.getTime()-1},app=await boot(clock);
+ try{
+  for(const call of [app.call,app.bookingCall]){
+   for(const [at,visible] of [[start.getTime()-1,false],[start.getTime(),true],[start.getTime()+30*60000,true],[start.getTime()+30*60000+1,false]]){
+    clock.t=at;await call('host','/poll');const poll=await(await call('guest','/poll')).json();assert.equal(poll.presenceVisible,visible);assert.equal(poll.peerOnline,visible?true:null);
+   }
+  }
+  clock.appointment=false;clock.t=start.getTime();await app.bookingCall('host','/poll');const poll=await(await app.bookingCall('guest','/poll')).json();assert.equal(poll.appointment,null);assert.equal(poll.peerOnline,null);assert.equal(poll.presenceVisible,false);
+  assert.equal((await app.bookingCall('guest','/message',{text:'Chat remains available.'})).status,201);
  }finally{app.close();}
 });

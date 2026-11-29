@@ -13,10 +13,12 @@ test('client and admin submit multiple atoms and rental changes as one modificat
   res=await save(patches,{acknowledgeReset:true},admin,admin?'admin':'owner');assert.equal(res.code,200,JSON.stringify(res.body));assert.equal(sr.saves,1);assert.equal(sr.modificationCount,1);assert.equal(sr.modificationHistory.length,1);assert.equal(sr.availabilityHistory.length,1);assert.equal(sr.quoteRevision,3);assert.equal(sr.order.event.date,'2099-02-02');assert.equal(sr.order.additional.notes,'New notes');assert.equal(sr.items[1].quantity,2);assert.equal(sr.modificationHistory[0].before.event.date,'2099-01-01');assert.equal(sr.modificationHistory[0].after.additional.notes,'New notes');
  }
 });
-test('type and custom title are validated together, and notes-only edits retain the quote',async()=>{
+test('type and custom title validate together; admin notes retain the quote and client resubmissions need acknowledgement',async()=>{
  sr=booking();let res=await save([{path:'event.type',value:'other'},{path:'event.title',value:'Community dinner'}],{acknowledgeReset:true});assert.equal(res.code,200,JSON.stringify(res.body));assert.equal(sr.order.event.title,'Community dinner');
- sr=booking();res=await save([{path:'additional.notes',value:'Notes'}]);
+ sr=booking();res=await save([{path:'additional.notes',value:'Notes'}],{},true,'admin');
  assert.equal(res.code,200,JSON.stringify(res.body));assert.equal(sr.status,'quoted');assert.equal(sr.quoteRevision,3);assert.equal(sr.modificationCount,1);
+ sr=booking();res=await save([{path:'additional.notes',value:'Notes'}]);assert.equal(res.body.code,'RESET_REQUIRED');assert.ok(!sr.saves);
+ res=await save([{path:'additional.notes',value:'Notes'}],{acknowledgeReset:true});assert.equal(res.code,200);assert.equal(sr.status,'pending');assert.equal(sr.modificationCount,1);
 });
 test('batch validation is atomic: bad fields, stock, stale revisions and ownership never partially apply',async()=>{
  const bad=[[{path:'additional.notes',value:'Never apply'},{path:'event.guestCount',value:-1}],[{path:'additional.notes',value:'Never apply'},{path:'customer.email',value:'x@y.co'}],[{path:'additional.notes',value:'Never apply'},{path:'equipment',value:[{id:'speaker',quantity:5}]}],[{path:'additional.notes',value:'A'},{path:'additional.notes',value:'B'}]];

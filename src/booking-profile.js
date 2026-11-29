@@ -5,7 +5,7 @@ const copy=value=>structuredClone(plain(value));
 // Contact changes belong to the account, but each active booking keeps its own
 // durable snapshot and one modification entry per Personal info save.
 async function syncBookingProfile(user,{Booking=require('./models').ServiceRequest,session,now=Date.now}={}){
- if(user.isAdmin)return [];
+ if(require('./admin-role').isAdminUser(user))return [];
  const at=new Date(now()),today=at.toLocaleDateString('en-CA',{timeZone:'America/Toronto'});
  let query=Booking.find({userId:user._id,status:{$ne:'cancelled'},order:{$ne:null}});
  if(session)query=query.session(session);

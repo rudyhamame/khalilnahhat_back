@@ -53,6 +53,17 @@ function registerBookingNegotiation(app,{requireAuth,Model=ServiceRequest,serial
   try{await sr.save();}catch(error){if(error.name==='VersionError')return res.status(409).json({message:'The booking changed. Reload and try again.'});throw error;}
   return res.json({item:serialize(sr,true)});
  });
+ // The client declines the offer on the table (the quote as it stands). The booking is NOT cancelled: it stays open, the decline is recorded, and the client can still negotiate or accept.
+ app.post('/api/service-requests/:id/decline-offer',requireAuth,async(req,res)=>{
+  const sr=await Model.findOne({externalId:req.params.id,userId:req.authUser._id});
+  if(!sr)return res.status(404).json({message:'Booking not found.'});
+  const rule=journey.rule(sr.status);
+  if(!rule.showsPrices||!rule.awaitingClient)return res.status(409).json({message:'There is no offer waiting for your decision.'});
+  if(sr.offerDeclinedAt)return res.json({item:serialize(sr,false)});
+  sr.offerDeclinedAt=new Date();
+  try{await sr.save();}catch(error){if(error.name==='VersionError')return res.status(409).json({message:'The booking changed. Reload and try again.'});throw error;}
+  return res.json({item:serialize(sr,false)});
+ });
  // The administrator's reply to each item of the client's offer: a price per item (a column of the offer table). The client's own offer is never changed.
  app.post('/api/service-requests/:id/negotiation/edit',requireAuth,async(req,res)=>{
   if(!require('./admin-role').isAdminUser(req.authUser))return res.status(403).json({message:'Admins only.'});

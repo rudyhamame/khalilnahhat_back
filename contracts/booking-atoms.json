@@ -95,6 +95,8 @@
         "event.venue.addressDetails",
         "event.venue.city",
         "event.venue.postalCode",
+        "event.venue.province",
+        "event.venue.country",
         "event.venue.setting"
       ]
     ],
@@ -290,6 +292,11 @@
       "ref": ""
     },
     "event.venue.postalCode": {
+      "step": "event",
+      "branch": "client",
+      "ref": ""
+    },
+    "event.venue.province": {
       "step": "event",
       "branch": "client",
       "ref": ""
@@ -690,6 +697,19 @@
             "private": true,
             "short": "Postal code",
             "shortAr": "الرمز البريدي"
+          },
+          {
+            "key": "event.venue.province",
+            "label": "Province",
+            "ar": "المقاطعة",
+            "maxLength": 40,
+            "required": true,
+            "private": true,
+            "short": "Province",
+            "shortAr": "المقاطعة",
+            "options": [
+              "Ontario"
+            ]
           },
           {
             "key": "event.venue.country",

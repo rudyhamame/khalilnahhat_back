@@ -270,6 +270,19 @@
      "shortAr": "الرمز البريدي"
     },
     {
+     "key": "event.venue.province",
+     "label": "Province",
+     "ar": "المقاطعة",
+     "maxLength": 40,
+     "required": true,
+     "private": true,
+     "short": "Province",
+     "shortAr": "المقاطعة",
+     "options": [
+      "Ontario"
+     ]
+    },
+    {
      "key": "event.venue.country",
      "label": "Country",
      "ar": "الدولة",

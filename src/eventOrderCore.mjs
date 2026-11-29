@@ -88,7 +88,7 @@ export const isAnswered = value => value !== null && value !== undefined && valu
 // the visitor has started planning an event.
 export function hasEventDraftContent(order) {
   return aiFields.some(field=>{
-    if(field.key.startsWith('customer.')||['additional.voucherCode','event.venue.country','event.venue.source','event.venue.sourceId','event.venue.sourceAttribution'].includes(field.key)||field.type==='coordinate')return false;
+    if(field.key.startsWith('customer.')||['additional.voucherCode','event.venue.country','event.venue.province','event.venue.source','event.venue.sourceId','event.venue.sourceAttribution'].includes(field.key)||field.type==='coordinate')return false;
     const value=getPath(order,field.key);
     return typeof value==='string'?value.trim().length>0:isAnswered(value)&&value!==false;
   });
@@ -98,6 +98,7 @@ export function createEventOrder() {
   for(const field of fields)put(order,field.key,['multi','links','songs','tags','pairs','attachments'].includes(field.type)?[]:null);
   order.event.timezone=contract.timezone;
   order.event.venue.country='Canada';
+  order.event.venue.province='Ontario';
   order.equipment=[];
   // This belongs to the confirmed-booking workflow, not the quote questionnaire.
   order.planning={phase:'after_confirmation',brideName:null,groomName:null,timeline:null,partyEntrances:null,entranceSongs:null,firstDance:null,parentDances:null,dinnerMusic:null,cakeCutting:null,announcements:null,mustPlay:null,doNotPlay:null,musicUploads:[],specialRequests:null};

@@ -369,6 +369,7 @@ function serializeServiceRequest(serviceRequest, includeQuote = true) {
       : null,
     createdAt: serviceRequest.createdAt,
     quotedAt: serviceRequest.quotedAt,
+    quoteHistory: serviceRequest.quoteHistory || [],
     modifiedAt: serviceRequest.modifiedAt,
     modifications: (serviceRequest.modificationHistory || []).map((entry) => ({ at: entry.at, undone: Boolean(entry.undoneAt), undoneAt: entry.undoneAt || null, canUndo: entry.source!=='personal-info' && !entry.undoneAt && Boolean(entry.before || entry.order), changes: require('./order-diff').orderChanges(entry.before, entry.after) })), // one per saved modification, oldest first; an undone one stays, struck through
     acceptedAt: serviceRequest.acceptedAt,
@@ -1005,6 +1006,7 @@ app.patch('/api/service-requests/:id/quote', requireAdmin, async (request, respo
   serviceRequest.quoteRevision=(serviceRequest.quoteRevision||0)+1;
   if(serviceRequest.negotiation && !serviceRequest.negotiation.resolvedAt){serviceRequest.negotiation={...serviceRequest.negotiation,resolvedAt:new Date()};serviceRequest.negotiationHistory=(serviceRequest.negotiationHistory||[]).map(entry=>entry.revision===serviceRequest.negotiation.revision?serviceRequest.negotiation:entry);}
   serviceRequest.quotedAt = new Date();
+  serviceRequest.quoteHistory = [...(serviceRequest.quoteHistory || []), { at: serviceRequest.quotedAt, quoteRevision: serviceRequest.quoteRevision || 0 }];
   if (parsed.data.validDays) serviceRequest.validDays = parsed.data.validDays;
   if (parsed.data.taxPercent !== undefined) serviceRequest.taxPercent = parsed.data.taxPercent;
   if (parsed.data.depositAmount !== undefined) serviceRequest.depositAmount = parsed.data.depositAmount;

@@ -96,7 +96,7 @@ function registerBookingNegotiation(app,{requireAuth,Model=ServiceRequest,serial
   let items;
   try{items=normalizeOffer(parsed.data.items,await loadCatalog(),sr.items);}catch(error){return res.status(400).json({message:error.message});}
   sr.negotiationRevision=(sr.negotiationRevision||0)+1;
-  const proposal={revision:sr.negotiationRevision,quoteRevision:sr.quoteRevision||0,message:parsed.data.message,items,quotedItems:sr.items.map(item=>({serviceId:item.serviceId,name:item.name,category:item.category,quantity:item.quantity,unitPrice:item.unitPrice})),submittedAt:new Date(),resolvedAt:null};
+  const proposal={revision:sr.negotiationRevision,quoteRevision:sr.quoteRevision||0,quotedAt:sr.quotedAt||null,message:parsed.data.message,items,quotedItems:sr.items.map(item=>({serviceId:item.serviceId,name:item.name,category:item.category,quantity:item.quantity,unitPrice:item.unitPrice})),submittedAt:new Date(),resolvedAt:null};
   sr.negotiation=proposal;
   sr.negotiationHistory=[...(sr.negotiationHistory||[]),proposal];
   sr.changeRequest=proposal.message||'Client proposed item prices and selections.';

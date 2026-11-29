@@ -1005,8 +1005,7 @@ app.patch('/api/service-requests/:id/quote', requireAdmin, async (request, respo
   serviceRequest.status = journey.STATUS.QUOTED;
   serviceRequest.quoteRevision=(serviceRequest.quoteRevision||0)+1;
   if(serviceRequest.negotiation && !serviceRequest.negotiation.resolvedAt){serviceRequest.negotiation={...serviceRequest.negotiation,resolvedAt:new Date()};serviceRequest.negotiationHistory=(serviceRequest.negotiationHistory||[]).map(entry=>entry.revision===serviceRequest.negotiation.revision?serviceRequest.negotiation:entry);}
-  serviceRequest.quotedAt = new Date();
-  serviceRequest.quoteHistory = [...(serviceRequest.quoteHistory || []), { at: serviceRequest.quotedAt, quoteRevision: serviceRequest.quoteRevision || 0 }];
+  require('./quote-totals').recordQuotePublication(serviceRequest);
   if (parsed.data.validDays) serviceRequest.validDays = parsed.data.validDays;
   if (parsed.data.taxPercent !== undefined) serviceRequest.taxPercent = parsed.data.taxPercent;
   if (parsed.data.depositAmount !== undefined) serviceRequest.depositAmount = parsed.data.depositAmount;

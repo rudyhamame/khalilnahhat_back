@@ -22,4 +22,10 @@ function quoteTotals(sr){
  return {subtotal:subtotalCents/100,discountType,discountValue,discount:discountCents/100,taxableSubtotal:taxableCents/100,taxPercent,tax:taxCents/100,total:totalCents/100,deposit:depositCents/100,balance:(totalCents-depositCents)/100};
 }
 
-module.exports={quoteTotals,withRentalPrice};
+// Every publication of a quote is kept (time and revision), so the first quote keeps its own date after a revised one is sent.
+function recordQuotePublication(request,at=new Date()){
+ request.quotedAt=at;
+ request.quoteHistory=[...(request.quoteHistory||[]),{at,quoteRevision:request.quoteRevision||0}];
+ return request;
+}
+module.exports={quoteTotals,withRentalPrice,recordQuotePublication};

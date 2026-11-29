@@ -85,7 +85,8 @@ function registerMeetingRoom(app, { requireAuth, Meeting, Booking, env = process
     res.set('Cache-Control', 'no-store').json({
       peerOnline: now() - room.seen[other(ctx.role)] < 8000,
       clientJoinedAt:ctx.meeting.clientJoinedAt||null,
-      signals: mine.filter(item => item.seq > after),
+      // Call-setup signals go stale after a minute, and the administrator never receives a call offer: a refreshed page must not ring from an old offer.
+      signals: mine.filter(item => item.seq > after && !(['offer', 'answer', 'candidate'].includes(item.type) && (!item.at || now() - item.at > 60000)) && !(ctx.role === 'host' && item.type === 'offer' && !item.data?.renegotiate)),
       messages: room.messages.filter(item => (item.revision||item.seq) > afterMessage).map(item=>messageView(item,req.authUser)),
       messageCursor:room.seq,
     });
@@ -102,7 +103,7 @@ function registerMeetingRoom(app, { requireAuth, Meeting, Booking, env = process
     const size = JSON.stringify(data ?? null).length;
     if (size > 20000) return res.status(413).json({ message: 'Signal too large.' });
     const room = roomOf(roomKey(req)), queue = room.signals[other(ctx.role)];
-    queue.push({ seq: ++room.seq, type, data: data ?? null });
+    queue.push({ seq: ++room.seq, type, data: data ?? null, at: now() });
     // Who is being rung: set by an offer, cleared once it is answered, declined or hung up (the admin's incoming-call check reads this).
     if (type === 'answer') room.callActive = true; else if (type === 'hangup' || type === 'decline') room.callActive = false;
     if (type === 'offer') room.ringing = { from: ctx.role, kind: data?.kind === 'video' ? 'video' : 'voice', at: now() }; else if (['answer', 'hangup', 'decline'].includes(type)) room.ringing = null; // candidates follow an offer and must not stop the ringing

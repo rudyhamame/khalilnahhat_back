@@ -138,3 +138,25 @@ test('message edits and sent/delivered/seen receipts synchronize through both ro
   }
  }finally{app.close();}
 });
+
+test('client offers never ring the host; camera renegotiation cannot become a new call or replay after hangup',async()=>{
+ const clock={t:start.getTime()},app=await boot(clock);
+ try{
+  for(const call of [app.call,app.bookingCall]){
+   await call('host','/signal',{type:'hangup'});
+   assert.equal((await call('guest','/signal',{type:'answer',data:{sdp:'unsolicited'}})).status,409);
+   assert.equal((await call('guest','/signal',{type:'offer',data:{sdp:'new',kind:'video'}})).status,403);
+   assert.equal((await call('guest','/signal',{type:'offer',data:{sdp:'fake-update',kind:'video',renegotiate:true}})).status,403);
+   assert.equal((await call('host','/signal',{type:'offer',data:{sdp:'host-start',kind:'voice'}})).status,200);
+   let poll=await(await call('guest','/poll?signal=0')).json();assert.ok(poll.signals.some(s=>s.type==='offer'&&!s.data.renegotiate));
+   assert.equal((await call('guest','/signal',{type:'answer',data:{sdp:'accepted'}})).status,200);
+   poll=await(await call('guest','/poll?signal=0')).json();assert.ok(!poll.signals.some(s=>s.type==='offer'&&!s.data.renegotiate),'answered offers must not ring after a refresh');
+   assert.equal((await call('guest','/signal',{type:'offer',data:{sdp:'camera-update',kind:'video',renegotiate:true}})).status,200);
+   const incoming=await(await app.incoming('host')).json();assert.deepEqual(incoming.items,[]);
+   poll=await(await call('host','/poll?signal=0')).json();assert.ok(poll.signals.some(s=>s.data?.renegotiate));
+   await call('host','/signal',{type:'hangup'});
+   poll=await(await call('host','/poll?signal=0')).json();assert.ok(!poll.signals.some(s=>s.type==='offer'));
+   assert.equal((await call('guest','/signal',{type:'offer',data:{sdp:'stale-update',kind:'video',renegotiate:true}})).status,403);
+  }
+ }finally{app.close();}
+});

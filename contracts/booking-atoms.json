@@ -125,7 +125,7 @@
       ]
     ],
     [
-      "03.08",
+      "03.04",
       [
         "event.setup.requirements"
       ]
@@ -194,7 +194,7 @@
       ]
     },
     {
-      "code": "03.08",
+      "code": "03.04",
       "title": "Setup requirements"
     },
     {
@@ -1037,10 +1037,10 @@
       "additional"
     ]
   ],
-  "rentalCategories": {
-    "step": "03",
-    "firstSection": 4,
-    "note": "The rental question is 03.03.01; category N of the catalogue is section 03.(firstSection+N-1), its equipment 03.(section).01, 03.(section).02 ..."
+  "rentalEquipment": {
+    "section": "03.03",
+    "first": 2,
+    "note": "The rental question is 03.03.01; every catalogue equipment item is an atom of the same section 03.03, numbered 03.03.02, 03.03.03 ... in catalogue order (category by category)."
   },
   "viewerNames": {
     "music.djRequested": [

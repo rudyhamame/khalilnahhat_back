@@ -1,4 +1,7 @@
 const plain=value=>value?.toObject?value.toObject():value;
+const needsFreshQuote=request=>Boolean(request.modifiedAt&&(
+ request.quotedAt&&new Date(request.quotedAt)<=new Date(request.modifiedAt)||
+ request.negotiation&&(!request.negotiation.submittedAt||new Date(request.negotiation.submittedAt)<=new Date(request.modifiedAt))));
 
 // Archive a published quote before changing its booking, then empty the working
 // quote. The selected services/equipment and previous publications stay intact.
@@ -26,4 +29,4 @@ function clearQuote(request){
   request.negotiationHistory=history;request.negotiation=undefined;
  }
 }
-module.exports={archiveQuote,clearQuote};
+module.exports={archiveQuote,clearQuote,needsFreshQuote};

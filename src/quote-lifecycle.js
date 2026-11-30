@@ -81,6 +81,8 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     if(parsed.data.quoteRevision!==undefined&&parsed.data.quoteRevision!==(sr.quoteRevision||0))return res.status(409).json({message:'The booking changed. Reload before informing availability.'});
     const availability=require('./booking-availability'),previous=availability.availabilityFor(sr);
     if(parsed.data.decision==='accept'&&previous.status==='available')return res.status(409).json({message:'Availability has already been confirmed for this date and time.'});
+    const fresh=require('./fresh-booking-quote');
+    if(fresh.needsFreshQuote(sr)){fresh.archiveQuote(sr);fresh.clearQuote(sr);sr.status=STATUS.PENDING;sr.quoteRevision=(sr.quoteRevision||0)+1;}
     // The earlier confirmation stays in the booking status even when a modification made it stale (nothing is deleted).
     { const priorAt=sr.availabilityAcceptedAt||sr.availabilityUnavailableAt; if(priorAt&&!(sr.availabilityHistory||[]).some(entry=>new Date(entry.informedAt).getTime()===new Date(priorAt).getTime()))sr.availabilityHistory=[...(sr.availabilityHistory||[]),{status:sr.availabilityAcceptedAt?'available':'unavailable',reason:sr.availabilityReason||'',informedAt:priorAt,window:sr.availabilityWindow,changedAt:new Date()}]; }
     if (parsed.data.decision === 'accept') {sr.availabilityAcceptedAt = new Date();sr.availabilityUnavailableAt=null;sr.availabilityReason='';}

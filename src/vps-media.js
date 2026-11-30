@@ -20,7 +20,7 @@ function canonical(value){
  }catch{return null;}
 }
 const suffix=m=>`${m.id}.${m.ext}`;
-function createStore({directory,origin,secret,quotaBytes=5*1024**3,reserveBytes=3*1024**3,now=Date.now}={}){
+function createStore({directory,origin,secret,quotaBytes=5*1024**3,reserveBytes=3*1024**3,now=Date.now,reserveStorage=async()=>()=>{}}={}){
  directory=path.resolve(directory||process.env.MEDIA_STORAGE_DIR||'/app/.runtime/media-store');
  origin=(origin||process.env.MEDIA_PUBLIC_ORIGIN||'').replace(/\/$/,'');
  secret=secret||process.env.MEDIA_SIGNING_KEY;
@@ -75,10 +75,13 @@ function createStore({directory,origin,secret,quotaBytes=5*1024**3,reserveBytes=
    if(!m){
     const usage=Object.values(load().assets).reduce((sum,a)=>sum+a.bytes,0),disk=await fsp.statfs(directory);
     if(usage+data.length>quotaBytes||disk.bavail*disk.bsize-data.length<reserveBytes)throw Object.assign(Error('Media storage is full. Remove unused files or contact the administrator.'),{status:507});
+    const release=await reserveStorage(data.length);
+    try{
     const info=await identify(data,options);
     m={id,ext:info.ext,mime:info.mime,bytes:data.length,sha256:hash,resourceType:type,delivery,publicId:`vps/${id}.${info.ext}`,duration:info.duration||0};
     await (async()=>{const file=await fsp.open(path.join(objects,suffix(m)),'wx',0o600);try{await file.writeFile(data);await file.sync();}finally{await file.close();}await syncDirectory(objects);})().catch(async e=>{if(e.code!=='EEXIST')throw e;const old=await fsp.readFile(path.join(objects,suffix(m)));if(createHash('sha256').update(old).digest('hex')!==hash)throw Error('Stored media checksum mismatch');});
     load().assets[id]=m;try{await persist();}catch(e){delete load().assets[id];throw e;}
+    }finally{release();}
    }
    return {secure_url:location(m),url:location(m),public_id:m.publicId,resource_type:m.resourceType,type:m.delivery,bytes:m.bytes,format:m.ext,duration:m.duration};
   });queue=task.catch(()=>{});return task;
@@ -134,5 +137,5 @@ function createStore({directory,origin,secret,quotaBytes=5*1024**3,reserveBytes=
  }
  return {load,metadata,location,urlFor,resolve,rewrite,upload,remove,register};
 }
-let instance;const store=()=>instance||(instance=createStore({quotaBytes:Number(process.env.MEDIA_QUOTA_BYTES)||5*1024**3,reserveBytes:Number(process.env.MEDIA_RESERVE_BYTES)||3*1024**3}));
+let instance;const store=()=>instance||(instance=createStore({reserveStorage:bytes=>require('./storage-quota').reserve(bytes),quotaBytes:Number(process.env.MEDIA_QUOTA_BYTES)||5*1024**3,reserveBytes:Number(process.env.MEDIA_RESERVE_BYTES)||3*1024**3}));
 module.exports={enabled,canonical,createStore,store,resolve:value=>enabled()?store().resolve(value):value,isOwned:value=>enabled()&&Boolean(store().metadata(value)),isAudio:value=>enabled()&&store().metadata(value)?.resourceType==='video'};

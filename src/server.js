@@ -714,6 +714,7 @@ app.use(
 );
 
 if(require('./vps-media').enabled())require('./vps-media').store().register(app);
+app.use(require('./storage-quota').middleware);
 require('./cloudflare-mail').registerMailIngress(app);
 app.use(require('./security-controls').resourceAdmission);
 app.use('/api/auth', express.json({ limit: '16kb' }), require('./security-controls').authRateLimit);
@@ -1572,6 +1573,7 @@ async function startServer(port = PORT) {
   await accountSessions.migrateLegacySessions(User);
   await require('./cloudinary-assets').Asset.init();
   const stopAssetCleanup=require('./cloudinary-assets').startCleanup();
+  const stopStorageMonitor=require('./storage-quota').start();
   if(process.env.ECHO_ADMIN_WORKER_MODE!=='external')await aiAdministrator.start();
 
   await bookingRulesReady; // saved booking rules are in force before the first request
@@ -1583,6 +1585,7 @@ async function startServer(port = PORT) {
   server.keepAliveTimeout = 5000;
   server.maxRequestsPerSocket = 1000;
   server.once('close',stopAssetCleanup);
+  server.once('close',stopStorageMonitor);
   aiBooking.attachAlibabaVoiceSocket(server,aiBookingRoutes.voiceSocketHooks);
   projectChatRealtime.attach(server);
   return server;

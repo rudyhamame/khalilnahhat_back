@@ -65,7 +65,8 @@ function registerDiskUsage(app, { requireAdmin }) {
       const fresh = req.query.refresh === '1';
       if (!fresh && cache && Date.now() - cache.at < TTL_MS) return res.set('Cache-Control', 'no-store').json(cache.value);
       inFlight ||= measure().finally(() => { inFlight = null; });
-      const value = await inFlight;
+      const measured = await inFlight;
+      const value = { ...measured, quota: require('./storage-quota').view(measured) };
       cache = { at: Date.now(), value };
       return res.set('Cache-Control', 'no-store').json(value);
     } catch (error) {

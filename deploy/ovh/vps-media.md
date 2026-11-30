@@ -94,3 +94,19 @@ restart adoption, privacy and HTTP ranges. An isolated canary on OVH also checks
 real Atlas removal against real filesystem cleanup. A pre-existing permanent
 live-recording deletion test fails on the unchanged baseline too; it is unrelated
 to the local media lifecycle tests.
+
+## Storage counter
+
+The admin storage badge totals file sizes for the API (including dependencies,
+mounted runtime/uploads and music data), `/opt/yt-dlp`, and the deployed website.
+The API Compose service has a read-only bind from
+`/srv/rh/projects/khalil-front/dist` to `/usage/frontend` for measurement only.
+It does not change ownership or storage locations. Retained website assets still
+on disk are included. Parent/child directory overlaps are counted once.
+
+Database allocated storage and indexes are read using `dbStats`, without scanning
+user documents. They appear separately in the tooltip and are added to the Echo
+files-and-data total; an external database is explicitly labeled as external and
+is never attributed to OVH disk usage. The disk percentage always describes the
+whole OVH filesystem. Missing components and timed-out directory walks are marked
+as partial counts. No data migration is performed by this counter.

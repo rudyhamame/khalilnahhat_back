@@ -211,6 +211,12 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     }
     if(parsed.data.patches&&!reset&&!equipmentItems)sr.quoteRevision=(sr.quoteRevision||0)+1;
     sr.order = next; sr.event = legacy.data; sr.modifiedAt = new Date();
+    // A modified booking starts a fresh quote cycle: the offer (and its revision review) belongs to the old version, so it is archived in the history (the timeline keeps it) and no longer travels with the booking.
+    if(sr.negotiation){
+      const closed=sr.negotiation.resolvedAt?(sr.negotiation.toObject?sr.negotiation.toObject():sr.negotiation):{...(sr.negotiation.toObject?sr.negotiation.toObject():sr.negotiation),resolvedAt:new Date(),withdrawn:true};
+      sr.negotiationHistory=(sr.negotiationHistory||[]).map(entry=>entry.revision===closed.revision?closed:entry);
+      sr.negotiation=undefined;
+    }
     if (reset) {
       if (previous.informedAt) sr.availabilityHistory = [...(sr.availabilityHistory || []), { ...previous, window: sr.availabilityWindow, changedAt: new Date() }];
       sr.availabilityAcceptedAt = null; sr.availabilityUnavailableAt = null; sr.availabilityReason = ''; sr.availabilityWindow = '';

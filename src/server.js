@@ -256,24 +256,7 @@ const liveStreamConfigSchema = z.object({
 });
 
 
-const serviceRequestQuoteSchema = z.object({
-  negotiationRevision:z.number().int().min(0).optional(),
-  proposalRevision:z.number().int().min(1).optional(),
-  quoteRevision:z.number().int().min(0).optional(),
-  items: z.array(z.object({
-    serviceId: z.string().trim().min(1),
-    unitPrice: z.coerce.number().min(0),
-  })).min(1),
-  adminNote: z.string().trim().optional().default(''),
-  validDays: z.coerce.number().int().min(1).max(60).optional(),
-  taxPercent: z.coerce.number().min(0).max(30).optional(),
-  depositAmount: z.coerce.number().min(0).optional(),
-  discountType: z.enum(['amount','percent']).optional(),
-  discountValue: z.coerce.number().min(0).optional(),
-  paymentInstructions: z.string().trim().max(1000).optional(),
-  paymentOptions: z.array(z.enum(['etransfer', 'cheque', 'bank_transfer', 'other'])).max(4).optional(),
-  etransferEmail: z.union([z.literal(''), z.string().trim().email().max(254)]).optional(),
-});
+const {serviceRequestQuoteSchema}=require('./quote-publish-validation');
 
 const anamPersonaConfig = {
   name: process.env.ANAM_PERSONA_NAME || 'Cara',

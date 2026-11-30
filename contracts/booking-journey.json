@@ -136,6 +136,7 @@
     "available",
     "quote_ready",
     "quote_accepted",
+    "deposit_sent",
     "deposit_paid",
     "booked",
     "paid_in_full"
@@ -185,13 +186,13 @@
       "labelAr": "تم دفع العربون",
       "adminLabel": "Deposit received",
       "adminLabelAr": "تم استلام العربون",
-      "step": 4,
+      "step": 5,
       "clientNext": "wait_for_confirmation"
     },
     "booked": {
       "label": "Your booking is confirmed",
       "labelAr": "تم تأكيد حجزك",
-      "step": 5,
+      "step": 6,
       "clientNext": "plan_the_event",
       "adminLabel": "Booking confirmed",
       "adminLabelAr": "تم تأكيد الحجز"
@@ -201,7 +202,7 @@
       "labelAr": "تم دفع قيمة حجزك بالكامل",
       "adminLabel": "Full payment received",
       "adminLabelAr": "تم استلام المبلغ بالكامل",
-      "step": 6,
+      "step": 7,
       "clientNext": "plan_the_event"
     },
     "quote_accepted": {
@@ -225,6 +226,14 @@
       "adminLabel": "Withdrawn by client",
       "adminLabelAr": "سحب العميل الحجز",
       "step": null
+    },
+    "deposit_sent": {
+      "label": "You sent the deposit",
+      "labelAr": "أرسلتَ العربون",
+      "adminLabel": "Client reported the deposit sent",
+      "adminLabelAr": "أبلغ العميل عن إرسال العربون",
+      "step": 4,
+      "clientNext": "wait_for_deposit_recording"
     }
   },
   "branches": {

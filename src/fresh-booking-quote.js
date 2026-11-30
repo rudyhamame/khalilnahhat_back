@@ -7,7 +7,7 @@ const needsFreshQuote=request=>Boolean(request.modifiedAt&&(
 // quote. The selected services/equipment and previous publications stay intact.
 function archiveQuote(request){
  if(!request.quotedAt)return;
- const snapshot={at:request.quotedAt,acceptedAt:request.acceptedAt||null,quoteRevision:request.quoteRevision||0,
+ const snapshot={at:request.quotedAt,acceptedAt:request.acceptedAt||null,depositSentAt:request.depositSentAt||null,quoteRevision:request.quoteRevision||0,
   items:structuredClone((request.items||[]).map(plain)),
   discountType:request.discountType,discountValue:request.discountValue,
   taxPercent:request.taxPercent,depositAmount:request.depositAmount,
@@ -19,7 +19,7 @@ function archiveQuote(request){
 }
 function clearQuote(request){
  request.items=(request.items||[]).map(item=>({...plain(item),unitPrice:null}));
- Object.assign(request,{quotedAt:null,offerDeclinedAt:null,acceptedAt:null,expiresAt:null,reminderSentAt:null,
+ Object.assign(request,{quotedAt:null,offerDeclinedAt:null,acceptedAt:null,depositSentAt:null,expiresAt:null,reminderSentAt:null,
   discountType:'amount',discountValue:0,depositAmount:0,adminNote:'',changeRequest:'',changeRequestedAt:null,
   paymentInstructions:'',paymentOptions:[],etransferEmail:'',validDays:7,taxPercent:13});
  if(request.negotiation){

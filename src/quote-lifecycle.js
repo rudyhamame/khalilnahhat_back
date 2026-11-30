@@ -112,7 +112,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     if (parsed.data.to === 'requested' && !previous.informedAt) return res.status(409).json({ message: 'This booking is already at the requested stage.' });
     if (previous.informedAt) sr.availabilityHistory = [...(sr.availabilityHistory || []), { ...previous, window: sr.availabilityWindow, changedAt: new Date() }];
     if (parsed.data.to === 'requested') { sr.availabilityAcceptedAt = null; sr.availabilityUnavailableAt = null; sr.availabilityReason = ''; }
-    sr.status = STATUS.PENDING; sr.acceptedAt = null; sr.expiresAt = null; sr.reminderSentAt = null; sr.changeRequestedAt = null;
+    sr.status = STATUS.PENDING; sr.acceptedAt = null; sr.depositSentAt = null; sr.expiresAt = null; sr.reminderSentAt = null; sr.changeRequestedAt = null;
     sr.quoteRevision = (sr.quoteRevision || 0) + 1; // stale client accept/negotiate calls on the withdrawn quote fail
     try { await sr.save(); } catch (error) { if (error.name === 'VersionError') return res.status(409).json({ message: 'The booking changed. Reload before continuing.' }); throw error; }
     void notify(sr, parsed.data.to === 'requested' ? 'booking-step-back-requested' : 'booking-step-back-available');
@@ -225,7 +225,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     if (reset) {
       if (previous.informedAt) sr.availabilityHistory = [...(sr.availabilityHistory || []), { ...previous, window: sr.availabilityWindow, changedAt: new Date() }];
       sr.availabilityAcceptedAt = null; sr.availabilityUnavailableAt = null; sr.availabilityReason = ''; sr.availabilityWindow = '';
-      sr.status = STATUS.PENDING; sr.acceptedAt = null; sr.expiresAt = null; sr.reminderSentAt = null; sr.quoteRevision = (sr.quoteRevision || 0) + 1;
+      sr.status = STATUS.PENDING; sr.acceptedAt = null; sr.depositSentAt = null; sr.expiresAt = null; sr.reminderSentAt = null; sr.quoteRevision = (sr.quoteRevision || 0) + 1;
     }
     if(freshQuote){require('./fresh-booking-quote').clearQuote(sr);sr.quoteRevision=revisionBefore+1;}
     try { await sr.save(); } catch (error) { if (error.name === 'VersionError') return res.status(409).json({ message: 'The booking changed. Reload before continuing.' }); throw error; }
@@ -344,7 +344,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     if (parsed.data.to === 'quote') {
       if (![STATUS.ACCEPTED, STATUS.CHANGES_REQUESTED].includes(sr.status) || paid) return res.status(409).json({ message: 'This decision can no longer be undone.' });
       if (sr.expiresAt && sr.expiresAt <= new Date()) return res.status(409).json({ message: 'This quote has expired. Contact us to reactivate it.' });
-      sr.status = STATUS.QUOTED; sr.acceptedAt = null; sr.changeRequest = ''; sr.changeRequestedAt = null;
+      sr.status = STATUS.QUOTED; sr.acceptedAt = null; sr.depositSentAt = null; sr.changeRequest = ''; sr.changeRequestedAt = null;
       // A price offer the client sent with it goes too: the team has nothing left to review.
       if (sr.negotiation && !sr.negotiation.resolvedAt) { sr.negotiation = { ...sr.negotiation, resolvedAt: new Date(), withdrawn: true }; sr.negotiationHistory = (sr.negotiationHistory || []).map(entry => entry.revision === sr.negotiation.revision ? sr.negotiation : entry); }
     } else {
@@ -355,6 +355,21 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     try { await sr.save(); } catch (error) { if (error.name === 'VersionError') return res.status(409).json({ message: 'The booking changed. Reload before continuing.' }); throw error; }
     void notify(sr, 'booking-client-step-back-admin', { message: parsed.data.to === 'restore' ? 'The client restored a booking they had cancelled. It is back at the step it was at.' : 'The client undid their acceptance or change request. The quote is waiting for their decision again.' });
     return res.json({ item: serialize(sr, false) });
+  });
+
+  // A client report is not a payment: only the admin payment route records money.
+  app.post('/api/service-requests/:id/deposit-sent', requireAuth, async (req, res) => {
+    const parsed=z.object({quoteRevision:z.number().int().nonnegative(),confirmation:z.literal('DEPOSIT_SENT')}).strict().safeParse(req.body);
+    if(!parsed.success)return res.status(400).json({message:'Confirm that you sent the deposit for this quote.'});
+    const sr=await find(req.params.id);
+    if(!own(req,sr))return notFound(res);
+    if(parsed.data.quoteRevision!==(sr.quoteRevision||0))return res.status(409).json({message:'The quote changed. Review it before reporting a deposit.'});
+    if(sr.status!==STATUS.ACCEPTED||isExpired(sr)||!(quoteTotals(sr).deposit>0)||(sr.payments||[]).some(p=>!p.voided&&(p.amountCents||0)>0))return res.status(409).json({message:'A deposit can only be reported for an accepted quote awaiting payment.'});
+    if(sr.depositSentAt)return res.json({item:serialize(sr,false)});
+    sr.depositSentAt=new Date();
+    try{await sr.save();}catch(error){if(error.name==='VersionError')return res.status(409).json({message:'The booking changed. Reload before continuing.'});throw error;}
+    void notify(sr,'booking-deposit-sent-admin');
+    return res.json({item:serialize(sr,false)});
   });
 
   app.post('/api/service-requests/:id/accept', requireAuth, async (req, res) => {

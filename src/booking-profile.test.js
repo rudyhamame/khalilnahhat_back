@@ -34,3 +34,9 @@ test('booking undo cannot change account-owned Personal info',async()=>{
  const res={code:200,status(code){this.code=code;return this;},json(body){this.body=body;return this;}};
  await routes['/api/service-requests/:id/undo-modification']({params:{id:'booking'},authUser:{_id:'owner'},body:{index:0}},res);assert.equal(res.code,409);assert.match(res.body.message,/Personal info tab/);assert.equal(item.saved,saves);assert.equal(item.order.customer.firstName,'New');
 });
+test('contact changes after a reported deposit preserve acceptance, report and prices',async()=>{
+ const at=new Date('2099-01-01'),item=booking({status:'accepted',acceptedAt:at,quotedAt:at,depositSentAt:at});
+ await syncBookingProfile(updated,{Booking:model([item]),now:clock});
+ assert.equal(item.status,'accepted');assert.equal(item.acceptedAt,at);assert.equal(item.depositSentAt,at);assert.equal(item.items[0].unitPrice,100);
+ assert.equal(item.customerName,'New Client');
+});

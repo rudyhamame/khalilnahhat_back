@@ -18,7 +18,7 @@ async function syncBookingProfile(user,{Booking=require('./models').ServiceReque
   const profileChanged=Object.entries(accountProfile(user)).some(([path,value])=>JSON.stringify(before.customer?.[path.split('.')[1]]??null)!==JSON.stringify(value??null));
   if(!profileChanged)continue;
   const journey=require('./booking-journey'),previous=require('./booking-availability').availabilityFor(booking),rule=journey.rule(booking.status);
-  const freshQuote=rule.repriceable&&!rule.isBooked&&!(booking.payments||[]).some(payment=>!payment.voided);
+  const freshQuote=rule.repriceable&&!rule.isBooked&&!booking.depositSentAt&&!(booking.payments||[]).some(payment=>!payment.voided);
   if(freshQuote)require('./fresh-booking-quote').archiveQuote(booking);
   const event=copy(booking.event||{});
   booking.modificationHistory=[...(booking.modificationHistory||[])].slice(-19).concat({at,source:'personal-info',before,event,after:copy(after)});

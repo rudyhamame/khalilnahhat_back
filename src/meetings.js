@@ -142,13 +142,13 @@ function registerMeetings(app, { requireAuth, requireAdmin, BookingModel=Service
     if (details.bookingRequestId) {
       const booking = await BookingModel.findOne({externalId:details.bookingRequestId,userId:req.authUser._id});
       const discussion=booking&&journey.describeRequest(booking).canDiscussAvailability;
-      const planning=booking&&journey.describeRequest(booking).clientCancellable===true; // an active booking (not cancelled, declined or expired): a meeting can be scheduled at any stage, not only after the quote
+      const planning=booking&&journey.describeRequest(booking).canScheduleMeeting===true; // an active booking (not cancelled, declined or expired): a meeting can be scheduled at any stage, not only after the quote
       if(purpose==='availability'?!discussion:!planning)return res.status(409).json({message:purpose==='availability'?'Availability discussion meetings are only offered for your unavailable booking request.':'This booking is not active, so a Meet Echo appointment cannot be booked for it. Start a new booking first.'});
     }
     if(purpose==='availability'&&!details.bookingRequestId)return bad(res,'Choose the booking whose availability you want to discuss.');
     const slot = await MeetingModel.findById(req.params.id);
     if (!slot) return notFound(res);
-    if(CALL_MODES.includes(slot.mode) && !details.bookingRequestId)return bad(res,'Accept your quote and schedule this call from your booking dashboard.');
+    if(CALL_MODES.includes(slot.mode) && !details.bookingRequestId)return bad(res,'Schedule this call from an active booking in your dashboard.');
     if (details.bookingRequestId && slot.mode!=='online' && slot.mode!=='in-person' && !CALL_MODES.includes(slot.mode)) return bad(res,'Choose a Meet Echo, in-person, phone or WhatsApp appointment.');
     if (details.bookingRequestId && CALL_MODES.includes(slot.mode) && (!details.callMethod || !details.contactPhone)) return bad(res,'Choose a call method and enter your contact number.');
     if (CALL_MODES.includes(slot.mode) && details.callMethod && details.callMethod !== slot.mode) return bad(res,'This slot uses a different call method.');
@@ -173,7 +173,7 @@ function registerMeetings(app, { requireAuth, requireAdmin, BookingModel=Service
   app.post('/api/meetings/:id/reschedule', requireAuth, async (req, res) => {
     const old = await MeetingModel.findById(req.params.id);
     if (!mine(old, req.authUser) || old.status !== 'booked') return notFound(res);
-    if(old.bookingRequestId){const booking=await BookingModel.findOne({externalId:old.bookingRequestId,userId:old.bookedBy});const eligible=booking&&(old.meetingPurpose==='availability'?journey.describeRequest(booking).canDiscussAvailability:booking.status!==STATUS.CANCELLED);if(!eligible)return res.status(409).json({message:'This booking no longer permits a meeting.'});const slot=await MeetingModel.findById(req.body?.toSlotId);if(!slot||!CALL_MODES.includes(slot.mode))return bad(res,'Choose a phone or WhatsApp appointment.');}
+    if(old.bookingRequestId){const booking=await BookingModel.findOne({externalId:old.bookingRequestId,userId:old.bookedBy});const eligible=booking&&(old.meetingPurpose==='availability'?journey.describeRequest(booking).canDiscussAvailability:journey.describeRequest(booking).canScheduleMeeting);if(!eligible)return res.status(409).json({message:'This booking no longer permits a meeting.'});const slot=await MeetingModel.findById(req.body?.toSlotId);if(!slot||!CALL_MODES.includes(slot.mode))return bad(res,'Choose a phone or WhatsApp appointment.');}
     if(!old.bookingRequestId){const slot=await MeetingModel.findById(req.body?.toSlotId);if(slot&&CALL_MODES.includes(slot.mode))return bad(res,'Schedule booking calls from your booking.');}
     const next = await bookSlot(req.body?.toSlotId, req.authUser, old.topic);
     if (!next) return res.status(409).json({ message: 'That time is no longer available.' });

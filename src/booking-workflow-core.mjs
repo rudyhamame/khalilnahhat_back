@@ -23,7 +23,9 @@ export function createBookingWorkflow(contract,{quoteTotals}){
   const closed=request.status===STATUS.CANCELLED;
   const expired=request.status===STATUS.EXPIRED||Boolean(facts.expires&&request.expiresAt&&new Date(request.expiresAt).getTime()<=(options.now??Date.now()));
   const hasPayments=payments(request).some(payment=>Number(payment.amountCents)>0);
-  return {...facts,stage,closed,expired,hasPayments,
+  const depositLocked=Boolean(request.depositSentAt||hasPayments||facts.isBooked);
+  return {...facts,stage,closed,expired,hasPayments,depositLocked,clientCancellable:Boolean(facts.cancellable&&!closed&&!expired&&!depositLocked),
+   canScheduleMeeting:Boolean(facts.cancellable&&!closed&&!expired),
    needsAvailability:!closed&&!facts.showsPrices&&['requested','modified'].includes(stage),
    needsRevision:!closed&&facts.adminNext==='publish_revised_quote',
    canReportDeposit:!closed&&!expired&&facts.canRecordDeposit&&!hasPayments&&!request.depositSentAt&&(request.deposit??quoteTotals(request).deposit)>0,

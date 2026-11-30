@@ -38,7 +38,7 @@ function branchesOf(request,stage){
  const cancelled=request.status===STATUS.CANCELLED&&request.declinedBy==='client';
  const lapsed=Boolean(request.expiresAt&&new Date(request.expiresAt)<=new Date());
  // What the CLIENT may undo (the server enforces the same rules in client-step-back).
- const canUndo={quote_accepted:request.status===STATUS.ACCEPTED&&!paid&&!lapsed,best_offer_requested:request.status===STATUS.CHANGES_REQUESTED&&!paid&&!lapsed};
+ const canUndo={quote_accepted:request.status===STATUS.ACCEPTED&&!paid&&!lapsed&&!request.depositSentAt,best_offer_requested:request.status===STATUS.CHANGES_REQUESTED&&!paid&&!lapsed};
  return {after:contract.branches.decisions.after,decisions:decisions.map(key=>({status:key,...stages[key],reached:Boolean(reached[key]),canUndo:Boolean(canUndo[key])})),
   cancelled:cancelled?{status:contract.branches.cancel.stage,...stages[contract.branches.cancel.stage],afterStage:({modified:'requested',unavailable:'available'})[request.cancelledAtStage||stage]||request.cancelledAtStage||stage||'requested',canRestore:Boolean(request.cancelledFromStatus)&&rule(request.cancelledFromStatus).cancellable&&!rule(request.cancelledFromStatus).isBooked&&!paid}:null};
 }
@@ -47,11 +47,11 @@ function describeRequest(request){
  if(!TABLE[request.status]||request.status===STATUS.CANCELLED)return {...internal,clientStatus:null,canDiscussAvailability:false,clientCancellable:false,branches:TABLE[request.status]?branchesOf(request,''):null,...(request.declinedBy==='client'?{path:contract.clientPath.map(key=>({status:key,...contract.clientStages[key]}))}:{})};
  const paid=(request.payments||[]).some(p=>!p.voided&&(p.amountCents||0)>0);
  // A booked booking whose whole quote has been received is Paid in full: the final status.
- const stage=workflow.stageOf(request,{availability,serialized:false});
+ const policy=workflow.state(request,{availability,serialized:false}),stage=policy.stage;
  let previous=null,previousKey=null; // the status the booking had before the client's edit replaced it, so the app can still show it
  const display=contract.clientStages[stage];
  const path=contract.clientPath.map(key=>key==='available'&&stage==='unavailable'?'unavailable':key).map(key=>({status:key,...contract.clientStages[key]}));
- return {...internal,...display,canReportDeposit:workflow.state(request,{availability,serialized:false}).canReportDeposit,quoteExpired:workflow.state(request,{availability,serialized:false}).expired,clientCancellable:internal.cancellable&&request.status!==STATUS.EXPIRED,clientStatus:stage,previousClientStatus:previousKey,previousLabel:previous?.label||null,previousLabelAr:previous?.labelAr||null,path,branches:branchesOf(request,stage),canDiscussAvailability:stage==='unavailable'&&internal.repriceable&&!(request.payments||[]).some(p=>!p.voided)};
+ return {...internal,...display,canReportDeposit:policy.canReportDeposit,quoteExpired:policy.expired,clientCancellable:policy.clientCancellable,depositLocked:policy.depositLocked,hasPayments:policy.hasPayments,canScheduleMeeting:policy.canScheduleMeeting,clientStatus:stage,previousClientStatus:previousKey,previousLabel:previous?.label||null,previousLabelAr:previous?.labelAr||null,path,branches:branchesOf(request,stage),canDiscussAvailability:stage==='unavailable'&&internal.repriceable&&!(request.payments||[]).some(p=>!p.voided)};
 }
 // The REAL booking status: one stored key on the booking (requested, available, unavailable, quote_ready, deposit_paid, booked, cancelled), derived from the lifecycle status, availability and payments.
 const bookingStatusOf=request=>request.status===STATUS.CANCELLED?'cancelled':(describeRequest(request).clientStatus||'');

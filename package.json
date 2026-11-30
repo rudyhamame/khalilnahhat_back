@@ -15,7 +15,7 @@
     "ai-administrator:worker": "node scripts/ai-administrator-worker.js",
     "ai-administrator:audit": "node scripts/audit-admin-capabilities.js",
     "test:eden": "node --test test/eden-eidos.integration.test.js test/booking-atom-eidos.integration.test.js",
-    "test:booking": "node --test src/deposit-sent.test.js test/client-booking-lifecycle.test.js test/service-request-submission.test.js test/service-request-idempotency.test.js test/quote-validation.test.js src/event-order.test.js test/assisted-booking-flow.test.js src/event-drafts.test.js src/booking-conversations.test.js src/ai-booking.test.js src/ai-booking-stream.test.js test/voice-tool-completion.test.js test/voice-context-current.test.js test/voice-recovery.test.js src/ai-booking-data.test.js",
+    "test:booking": "node --test src/client-withdrawal.test.js src/deposit-sent.test.js test/client-booking-lifecycle.test.js test/service-request-submission.test.js test/service-request-idempotency.test.js test/quote-validation.test.js src/event-order.test.js test/assisted-booking-flow.test.js src/event-drafts.test.js src/booking-conversations.test.js src/ai-booking.test.js src/ai-booking-stream.test.js test/voice-tool-completion.test.js test/voice-context-current.test.js test/voice-recovery.test.js src/ai-booking-data.test.js",
     "sync:booking-tree": "node scripts/sync-booking-tree.cjs",
     "check:booking-tree": "node scripts/sync-booking-tree.cjs --check",
     "prestart": "npm run check:booking-tree",

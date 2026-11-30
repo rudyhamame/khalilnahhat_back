@@ -65,6 +65,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
   app.post('/api/service-requests/:id/client-delete',requireAuth,async(req,res)=>{
     const sr=await find(req.params.id);
     if(!own(req,sr))return notFound(res);
+    if(sr.depositSentAt&&!(sr.payments||[]).some(payment=>!payment.voided)||journey.rule(sr.status).isBooked)return res.status(409).json({code:'DEPOSIT_LOCKED',message:'Contact the team to change or cancel a booking after sending the deposit.'});
     if(req.body?.confirmation!=='DELETE')return res.status(400).json({message:'Confirm that you want to permanently delete this booking.'});
     try{return res.json(await removeBooking(sr,{includePayments:false}));}
     catch(error){if(error.status===409)return res.status(409).json({message:error.message,code:error.code});throw error;}
@@ -144,6 +145,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
       if (!eventOrder.validValue(field, value)) return res.status(400).json({ message: 'That value is not valid for this detail.', fields:[path] });
     }
     if (parsed.data.quoteRevision !== undefined && parsed.data.quoteRevision !== (sr.quoteRevision || 0)) return res.status(409).json({ message: 'The booking changed. Reload before editing.' });
+    if(!admin&&sr.depositSentAt&&!(sr.payments||[]).some(payment=>!payment.voided))return res.status(409).json({code:'DEPOSIT_LOCKED',message:'Wait for the team to verify the deposit before changing this booking.'});
     const revisionBefore=sr.quoteRevision||0;
     const availability = require('./booking-availability'), previous = availability.availabilityFor(sr);
     const affectsAvailability = patches.some(({path})=>AFFECTS_AVAILABILITY(path)||path==='equipment'||path==='services'||path==='rental.requested'||SERVICE_CHOICES.has(path));
@@ -252,7 +254,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     const entry = history[index];
     if (!entry || entry.undoneAt || !before(entry) || sr.status === STATUS.CANCELLED) return res.status(409).json({ message: 'There is no modification to undo.' });
     if(entry.source==='personal-info')return res.status(409).json({message:'Personal info can only be changed from the Personal info tab.'});
-    if ((sr.payments || []).some(p => !p.voided)) return res.status(409).json({ message: 'This booking has a payment. Contact us to change it.' });
+    if (sr.depositSentAt || (sr.payments || []).some(p => !p.voided)) return res.status(409).json({ message: 'This booking has a deposit report or payment. Contact us to change it.' });
     const after = entry.after || (history[index + 1] && before(history[index + 1])) || (sr.order.toObject ? sr.order.toObject() : sr.order);
     const next = structuredClone(sr.order.toObject ? sr.order.toObject() : sr.order);
     for (const path of changedPaths(before(entry), after)) { // put back only what this modification changed
@@ -310,7 +312,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
   app.post('/api/service-requests/:id/decline', requireAuth, async (req,res) => {
     const sr = await find(req.params.id);
     if (!own(req,sr)) return notFound(res);
-    if (isExpired(sr) || sr.status === STATUS.EXPIRED || !journey.rule(sr.status).cancellable) return res.status(409).json({message:'This request can no longer be canceled.'});
+    if (!journey.describeRequest(sr).clientCancellable) return res.status(409).json({code:'WITHDRAWAL_NOT_ALLOWED',message:'This booking cannot be withdrawn after the deposit is sent or recorded. Contact the team for changes.'});
     { const d = journey.describeRequest(sr); sr.cancelledAtStage = (d.clientStatus === 'modified' ? d.previousClientStatus : d.clientStatus) || ''; } sr.cancelledAt = new Date(); // the step the booking was really at (a client edit is not a step of its own)
     sr.cancelledFromStatus = sr.status; sr.status = STATUS.CANCELLED; sr.declinedBy = 'client';
     try{await sr.save();}catch(error){if(error.name==='VersionError')return res.status(409).json({message:'The booking changed. Reload before continuing.'});throw error;}
@@ -342,7 +344,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     const paid = (sr.payments || []).some(p => !p.voided);
     if (parsed.data.quoteRevision !== undefined && parsed.data.quoteRevision !== (sr.quoteRevision || 0)) return res.status(409).json({ message: 'The booking changed. Reload before continuing.' });
     if (parsed.data.to === 'quote') {
-      if (![STATUS.ACCEPTED, STATUS.CHANGES_REQUESTED].includes(sr.status) || paid) return res.status(409).json({ message: 'This decision can no longer be undone.' });
+      if (![STATUS.ACCEPTED, STATUS.CHANGES_REQUESTED].includes(sr.status) || paid || sr.depositSentAt) return res.status(409).json({ message: 'This decision can no longer be undone.' });
       if (sr.expiresAt && sr.expiresAt <= new Date()) return res.status(409).json({ message: 'This quote has expired. Contact us to reactivate it.' });
       sr.status = STATUS.QUOTED; sr.acceptedAt = null; sr.depositSentAt = null; sr.changeRequest = ''; sr.changeRequestedAt = null;
       // A price offer the client sent with it goes too: the team has nothing left to review.

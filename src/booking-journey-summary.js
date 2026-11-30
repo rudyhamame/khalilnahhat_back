@@ -12,7 +12,7 @@ function summarize(item) {
     status: item.status,
     journey: {
       label: journey.label, clientStatus:journey.clientStatus, canDiscussAvailability:journey.canDiscussAvailability, step: journey.step, clientNext: journey.clientNext, adminNext: journey.adminNext,
-      awaitingClient: journey.awaitingClient, canRecordDeposit: journey.canRecordDeposit, isBooked: journey.isBooked, expires: journey.expires,
+      canReportDeposit:journey.canReportDeposit,depositLocked:journey.depositLocked,clientCancellable:journey.clientCancellable,quoteExpired:journey.quoteExpired,awaitingClient: journey.awaitingClient, canRecordDeposit: journey.canRecordDeposit, isBooked: journey.isBooked, expires: journey.expires,
     },
     availability: item.availability ? {status:item.availability.status,reason:item.availability.reason||''} : null,
     event: {
@@ -25,6 +25,7 @@ function summarize(item) {
     services: (item.items || []).map(line => ({ name: line.name, quantity: line.quantity })),
     // Prices only once the client may see them, exactly like the dashboard.
     quote: journey.showsPrices ? { currency: item.currency, total: item.total, deposit: item.deposit, balance: item.balance, validUntil: item.expiresAt || null } : null,
+    depositSentAt:item.depositSentAt||null,
     depositPaidCents: item.depositPaidCents || 0,
     changeRequest: item.changeRequest || null,
     planningStarted: Boolean(item.planning && Object.keys(item.planning).length),

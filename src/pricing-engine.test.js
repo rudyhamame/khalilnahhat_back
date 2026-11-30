@@ -123,3 +123,18 @@ test('a fee that needs an event duration requires a quote instead of silently be
  const result=run([O('a')],[P('a','fixed',0,{pricingUnits:[{type:'Hourly fee',amountCents:10000,basis:'hourly'}]})],[q('a')]);
  assert.equal(result.quoteRequired,true);assert.ok(result.warnings.some(item=>/hours/.test(item)));
 });
+
+test('quote rate suggestions skip the calculated rental subtotal without hiding real missing rates',()=>{
+ const {quotePricingSelections}=require('./pricing-engine');
+ const selections=quotePricingSelections([{serviceId:'svc-rental',quantity:1},{serviceId:'speaker',quantity:2},{serviceId:'svc-dj',quantity:1}]);
+ const offerings=[O('svc-rental','service'),O('speaker'),O('svc-dj','service')];
+ const priced=run(offerings,[P('speaker','per_unit',12000),P('svc-dj','fixed',100000)],selections);
+ assert.equal(priced.quoteRequired,false);assert.deepEqual(priced.warnings,[]);
+ assert.deepEqual(suggestUnitPrices(priced,selections).map(x=>[x.serviceId,x.unitPrice]),[['speaker',120],['svc-dj',1000]]);
+ assert.equal(priced.total,124000);
+ const missing=run(offerings,[P('svc-dj','fixed',100000)],selections);
+ assert.equal(missing.quoteRequired,true);assert.ok(missing.warnings.some(w=>w.startsWith('speaker:')));
+ assert.ok(!missing.warnings.some(w=>w.includes('svc-rental')));
+ assert.equal(suggestUnitPrices(missing,selections).find(x=>x.serviceId==='speaker').unitPrice,null);
+ assert.deepEqual(quotePricingSelections([{serviceId:'svc-rental',quantity:1}]),[]);
+});

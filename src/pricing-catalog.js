@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const mongoose = require('mongoose');
 const { z } = require('zod');
 const { checkAvailability, reservationWindow } = require('./inventory-availability');
-const { calculateBookingPrice, eventHours, suggestUnitPrices, reservationDemand, validatePolicy, MODES, OPERATORS, ADJUSTMENTS } = require('./pricing-engine');
+const { calculateBookingPrice, eventHours, quotePricingSelections, suggestUnitPrices, reservationDemand, validatePolicy, MODES, OPERATORS, ADJUSTMENTS } = require('./pricing-engine');
 
 const policySchema = new mongoose.Schema({
   id: { type: String, required: true, unique: true }, offeringId: { type: String, required: true, index: true },
@@ -168,7 +168,7 @@ function registerPricingRoutes(app, requireAdmin) {
     const sr = await require('./models').ServiceRequest.findOne({ externalId: req.params.requestId }).lean();
     if (!sr) return res.status(404).json({ message: 'Booking not found.' });
     const hours = eventHours(sr.event || {}), c = await loadContext();
-    const selections = items.map((i) => ({ offeringId: i.serviceId, quantity: i.quantity }));
+    const selections = quotePricingSelections(items);
     const event = { ...(sr.event || {}), date: sr.event?.eventDate || sr.event?.date || undefined, ...(hours != null ? { hours } : {}) };
     try { const result = calculateBookingPrice({ selections, event }, c); const availability = await availabilityFor(result, event, c, sr.externalId);
       res.json({ suggestions: suggestUnitPrices(result, selections), warnings: [...result.warnings, ...availability.problems], availability, hours }); }

@@ -213,6 +213,12 @@ function eventHours(event = {}) {
 }
 
 // One suggested unit price per selected line (package/derived lines include their descendants). null = needs a human quote or is not a whole number of cents.
+// The quote's rental header is a computed equipment subtotal, never a charge
+// with its own policy or a manual price. Price the actual equipment rows.
+function quotePricingSelections(items) {
+  return items.filter(item=>item.serviceId!=='svc-rental').map(item=>({offeringId:item.serviceId,quantity:item.quantity}));
+}
+
 function suggestUnitPrices(result, selections) {
   const tops = result.items.map((item, i) => ({ item, i })).filter(({ item }) => !item.parent);
   return selections.map((sel) => {
@@ -227,4 +233,4 @@ function suggestUnitPrices(result, selections) {
   });
 }
 
-module.exports = { eventHours, suggestUnitPrices, calculateBookingPrice, reservationDemand, validatePolicy, MODES, OPERATORS, ADJUSTMENTS };
+module.exports = { eventHours, quotePricingSelections, suggestUnitPrices, calculateBookingPrice, reservationDemand, validatePolicy, MODES, OPERATORS, ADJUSTMENTS };

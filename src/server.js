@@ -371,6 +371,7 @@ function serializeServiceRequest(serviceRequest, includeQuote = true) {
     quotedAt: serviceRequest.quotedAt,
     quoteHistory: serviceRequest.quoteHistory || [],
     offerDeclinedAt: serviceRequest.offerDeclinedAt || null,
+    withdrawalHistory: serviceRequest.withdrawalHistory || [],
     availabilityConfirmedAt: serviceRequest.availabilityAcceptedAt || null, // raw: still shown after a modification made it stale
     availabilityHistory: (serviceRequest.availabilityHistory || []).map((entry) => ({ status: entry.status, informedAt: entry.informedAt, reason: entry.reason || '' })), // every earlier date confirmation stays in the booking status
     modifiedAt: serviceRequest.modifiedAt,

@@ -312,6 +312,8 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     if (!sr) return notFound(res);
     const back = sr.cancelledFromStatus;
     if (sr.status !== STATUS.CANCELLED || sr.declinedBy !== 'client' || !back || !journey.rule(back).cancellable || journey.rule(back).isBooked || (sr.payments || []).some(p => !p.voided)) return res.status(409).json({ message: 'This booking cannot be revived.' });
+    // The withdrawal stays in the booking's history (nothing is deleted): the Booking status shows it, then the revival.
+    sr.withdrawalHistory = [...(sr.withdrawalHistory || []), { at: sr.cancelledAt, revivedAt: new Date(), from: back }];
     sr.status = back; sr.declinedBy = ''; sr.cancelledAt = null; sr.cancelledAtStage = ''; sr.cancelledFromStatus = '';
     try { await sr.save(); } catch (error) { if (error.name === 'VersionError') return res.status(409).json({ message: 'The booking changed. Reload before continuing.' }); throw error; }
     return res.json({ item: serialize(sr, true) });

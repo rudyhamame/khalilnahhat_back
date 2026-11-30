@@ -1525,6 +1525,7 @@ require('./echo-project-chat-audio').registerEchoProjectChatAudio(app, { require
 require('./echo-project-chat-calls').registerEchoProjectChatCalls(app, { requireAdmin, getConfig: getLiveKitConfig, publish: projectChatRealtime.publish });
 require('./availability').registerAvailability(app, { requireAdmin });
 vouchers.registerVouchers(app, { requireAdmin, requireAuth });
+require('./booking-voucher').registerBookingVoucher(app,{requireAdmin});
 require('./live-recordings').registerLiveRecordings(app, requireAdmin, {startWorker:false});
 // Reject stale clients before they can upload recording chunks or finalize captures.
 app.use('/api/live-stream/recordings', requireAdmin, (_req,res)=>res.status(410).json({code:'LIVE_RECORDING_REMOVED',message:'Live recording has been removed. You can record locally in OBS.'}));

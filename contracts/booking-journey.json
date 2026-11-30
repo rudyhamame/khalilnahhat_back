@@ -62,7 +62,6 @@
       "facts": [
         "canRecordDeposit",
         "cancellable",
-        "expires",
         "holdsStock",
         "repriceable",
         "showsPrices"

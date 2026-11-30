@@ -24,7 +24,7 @@ test('deposit report checks ownership, quote revision, confirmation, acceptance 
  assert.equal((await call({quoteRevision:2,confirmation:'DEPOSIT_SENT',amountCents:99999})).code,400);
  for(const status of [journey.STATUS.PENDING,journey.STATUS.QUOTED,journey.STATUS.CANCELLED]){booking={...fresh(),status};assert.equal((await call()).code,409);}
  booking={...fresh(),depositAmount:0};assert.equal((await call()).code,409);
- booking={...fresh(),expiresAt:new Date(Date.now()-1000)};assert.equal((await call()).code,409);
+ booking={...fresh(),expiresAt:new Date(Date.now()-1000)};assert.equal((await call()).code,200);
  booking={...fresh(),save:async()=>{throw Object.assign(Error('changed'),{name:'VersionError'});}};assert.equal((await call()).code,409);
 });
 test('new modification clears the current deposit report while preserving quote history',()=>{

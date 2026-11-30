@@ -386,6 +386,7 @@ function serializeServiceRequest(serviceRequest, includeQuote = true) {
     validDays: serviceRequest.validDays,
     changeRequest: serviceRequest.changeRequest || '',
     depositPaidCents: (serviceRequest.payments || []).filter((p) => !p.voided).reduce((sum, p) => sum + (p.amountCents || 0), 0),
+    balance: isQuoted || includeQuote ? Math.max(0,Math.round(quoteTotals(serviceRequest).total*100)-(serviceRequest.payments||[]).filter(p=>!p.voided).reduce((sum,p)=>sum+(Number(p.amountCents)||0),0))/100 : null,
     paymentInstructions: serviceRequest.paymentInstructions || '',
     paymentOptions: serviceRequest.paymentOptions || [],
     etransferEmail: serviceRequest.etransferEmail || '',

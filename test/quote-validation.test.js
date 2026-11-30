@@ -24,9 +24,10 @@ test('quote equipment minimums and identity are enforced on the server', () => {
   assert.throws(() => normalizeQuoteItems([item], []), /no longer available/);
   assert.throws(() => normalizeQuoteItems([item, item], catalog), /only once/);
 });
-test('an accepted quote must still be valid before deposit recording', () => {
+test('acceptance ends quote expiry while unanswered quotes can still expire', () => {
   const past = new Date(Date.now() - 1000);
-  assert.equal(isExpired({ status: 'accepted', expiresAt: past }), true);
+  assert.equal(isExpired({ status: 'accepted', expiresAt: past }), false);
+  assert.equal(isExpired({status:'quoted',expiresAt:past}),true);
   assert.equal(isExpired({ status: 'confirmed', expiresAt: past }), false);
   assert.equal(isExpired({ status: 'accepted', expiresAt: new Date(Date.now() + 10000) }), false);
 });

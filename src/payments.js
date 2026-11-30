@@ -1,3 +1,4 @@
+const {paymentReceiptHtml}=require('./payment-receipt');
 const {equipmentDemand}=require('./equipment-demand');
 const mongoose = require('mongoose');
 const { z } = require('zod');
@@ -122,13 +123,8 @@ function registerPayments(app, { requireAuth, requireAdmin, serialize, Model = S
     const u = req.authUser;
     const p = sr && (String(sr.userId) === String(u._id) || u.isAdmin) ? sr.payments.id(req.params.paymentId) : null;
     if (!p || p.voided) return fail(res, 404, 'Receipt not found.');
-    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const money = (c) => new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' }).format(c / 100);
-    return res.type('html').send(`<!doctype html><meta charset="utf-8"><title>Receipt ${esc(sr.requestNumber)}</title>
-      <body style="font-family:sans-serif;max-width:560px;margin:40px auto"><h1>Echo Event Entertainment</h1><h2>Receipt</h2>
-      <p>Booking: <strong>${esc(sr.requestNumber || sr.externalId)}</strong><br>Customer: ${esc(sr.customerName)}<br>Event date: ${esc(sr.event?.eventDate)}</p>
-      <p>${esc(p.kind)}: <strong>${money(p.amountCents)}</strong><br>Method: ${esc(p.method)}${p.reference ? ` (${esc(p.reference)})` : ''}<br>
-      Received: ${esc(new Date(p.paidAt).toLocaleString('en-CA', { timeZone: 'America/Toronto' }))}</p></body>`);
+    res.set('Cache-Control','private, no-store');
+    return res.type('html').send(paymentReceiptHtml(sr,p));
   });
 
   app.get('/api/bookings/confirmed', requireAdmin, async (_req, res) => {

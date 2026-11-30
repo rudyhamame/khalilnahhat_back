@@ -33,7 +33,7 @@ test('only the owner can accept; acceptance does not reserve a date; only an adm
 test('expired quotes cannot be accepted or receive a deposit',async t=>{
  const f=await fixture(t);f.request.expiresAt=new Date(Date.now()-1000);
  assert.equal((await f.post('accept')).status,409);assert.equal(f.request.status,'expired');
- f.request.status='accepted';assert.equal((await f.post('payments',deposit(30),'admin')).status,409);assert.equal(f.bookings.length,0);
+ f.request.status='accepted';assert.equal((await f.post('payments',deposit(30),'admin')).status,201);assert.equal(f.bookings.length,1);
 });
 test('change requests leave the quote unaccepted and block deposits',async t=>{
  const f=await fixture(t);assert.equal((await f.post('request-changes',{message:'Please adjust the hours.'})).status,200);

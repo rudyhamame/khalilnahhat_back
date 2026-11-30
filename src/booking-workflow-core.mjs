@@ -21,7 +21,7 @@ export function createBookingWorkflow(contract,{quoteTotals}){
  function state(request={},options={}){
   const facts={...rule(request.status),...request.journey},stage=stageOf(request,options);
   const closed=request.status===STATUS.CANCELLED;
-  const expired=request.status===STATUS.EXPIRED||Boolean(facts.expires&&request.expiresAt&&new Date(request.expiresAt).getTime()<=(options.now??Date.now()));
+  const expired=request.status===STATUS.EXPIRED||Boolean(rule(request.status).expires&&facts.expires&&request.expiresAt&&new Date(request.expiresAt).getTime()<=(options.now??Date.now()));
   const hasPayments=payments(request).some(payment=>Number(payment.amountCents)>0);
   const depositLocked=Boolean(request.depositSentAt||hasPayments||facts.isBooked);
   return {...facts,stage,closed,expired,hasPayments,depositLocked,clientCancellable:Boolean(facts.cancellable&&!closed&&!expired&&!depositLocked),

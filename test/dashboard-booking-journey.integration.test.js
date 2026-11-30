@@ -92,6 +92,7 @@ test('isolated real database: client and admin complete the dashboard booking jo
   assert.equal(customer.bookingStatus,expected,stage);assert.equal(team.bookingStatus,expected,stage);
   assert.equal(customer.requestNumber,receipt.item.requestNumber);assert.equal(customer.customerEmail,'client@booking-qa.invalid');
   assert.equal((await call('/service-requests/mine',{token:other})).items.length,0);
+  if(customer.total!=null){const balance=Math.max(0,Math.round(customer.total*100)-customer.depositPaidCents)/100;assert.equal(customer.balance,balance,stage+' client balance');assert.equal(team.balance,balance,stage+' admin balance');}
   snapshots.push({stage,expected,client:customer,admin:team});t.diagnostic(`PASS: ${stage} — both dashboard API views agree`);
   return team;
  };

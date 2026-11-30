@@ -71,6 +71,8 @@ test('isolated real database: client and admin complete the dashboard booking jo
  const client=await login('client@booking-qa.invalid'),admin=await login('admin@booking-qa.invalid'),other=await login('other@booking-qa.invalid');
  t.diagnostic('PASS: signup, email verification, client/admin login and role separation');
  await call('/service-requests/admin',{token:client,status:401});
+ const profile=await call('/auth/profile',{method:'PATCH',token:client,body:{company:'QA Test Company',phoneContact:'call',preferredContact:'email'}});
+ assert.equal(profile.user.company,'QA Test Company');
  let order=core.createEventOrder();
  Object.assign(order.event,{type:'wedding',date:'2099-06-20',startTime:'18:00',endTime:'23:00',guestCount:50,venue:{...order.event.venue,name:'QA Test Venue',address:'155 Consumers Road',city:'Toronto',country:'Canada',postalCode:'M2J 4G8',setting:'indoor'}});
  order.music.djRequested=true;order.services=['dj'];order.additional.notes='ISOLATED QA ONLY';
@@ -94,6 +96,17 @@ test('isolated real database: client and admin complete the dashboard booking jo
   return team;
  };
  let current=await snapshot('submitted','requested');
+ await call(endpoint+'/accept',{method:'POST',token:client,body:{},status:409});
+ const room=`/bookings/${id}/room`;
+ await call(room,{token:other,status:404});
+ const message=await call(room+'/message',{method:'POST',token:client,body:{text:'QA client message'},status:201});
+ assert.ok((await call(room+'/poll',{token:admin})).messages.some(item=>item.text==='QA client message'));
+ await call(room+'/message/'+message.item.seq,{method:'PATCH',token:admin,body:{text:'Cannot edit client text'},status:403});
+ await call(room+'/message/'+message.item.seq,{method:'PATCH',token:client,body:{text:'QA client correction'}});
+ await call(room+'/message',{method:'POST',token:admin,body:{text:'QA admin reply'},status:201});
+ assert.ok((await call(room+'/poll',{token:client})).messages.some(item=>item.text==='QA admin reply'));
+ await call(room+'/signal',{method:'POST',token:client,body:{type:'offer',data:{type:'offer',sdp:'QA'}},status:403});
+ t.diagnostic('PASS: Meet Echo two-way chat, message ownership and client call restrictions');
  await call(endpoint+'/planning',{method:'PUT',token:client,body:{timeline:'Too early'},status:409});
  const quote=()=>({items:[{serviceId:'svc-dj',unitPrice:100}],taxPercent:13,depositAmount:30,validDays:7,paymentOptions:['etransfer'],etransferEmail:'payments@booking-qa.invalid',quoteRevision:current.quoteRevision});
  await call(endpoint+'/quote',{method:'PATCH',token:admin,body:quote(),status:409});
@@ -137,7 +150,22 @@ test('isolated real database: client and admin complete the dashboard booking jo
  await call(endpoint+'/planning',{method:'PUT',token:client,body:{timeline:'18:00 welcome; 19:00 dinner',mustPlay:'QA song'}});
  current=await snapshot('client event planning saved','booked');assert.equal(current.planning.mustPlay,'QA song');
  await call(endpoint+'/payments',{method:'POST',token:admin,body:{kind:'balance',amount:84,method:'etransfer'},status:400});
- await call(endpoint+'/payments',{method:'POST',token:admin,body:{kind:'balance',amount:83,method:'etransfer'},status:201});
+ // Two administrator tabs submit the same final payment from the same version.
+ // Synchronize the reads, while leaving the real MongoDB writes and version check intact.
+ const findOne=ServiceRequest.findOne;let reads=0,releaseReads;
+ const bothRead=new Promise(resolve=>{releaseReads=resolve;});
+ const concurrentRead=t.mock.method(ServiceRequest,'findOne',async function(...args){
+  const document=await findOne.apply(this,args);
+  if(args[0]?.externalId===id&&reads<2){reads++;if(reads===2)releaseReads();await bothRead;}
+  return document;
+ });
+ const results=await Promise.all([1,2].map(async()=>{
+  const response=await fetch(base+endpoint+'/payments',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${admin}`},body:JSON.stringify({kind:'balance',amount:83,method:'etransfer'})});
+  return {status:response.status,body:await response.json()};
+ }));
+ concurrentRead.mock.restore();
+ assert.equal(results.filter(result=>result.status===201).length,1,'exactly one final payment is recorded');
+ assert.equal(results.find(result=>result.status!==201).status,409,JSON.stringify(results.map(result=>({status:result.status,message:result.body.message}))));
  current=await snapshot('final balance paid','paid_in_full');assert.equal(current.depositPaidCents,11300);
  await call(endpoint+'/payments',{method:'POST',token:admin,body:{kind:'balance',amount:1,method:'etransfer'},status:400});
  assert.equal(blocked.length,0,'no provider, email, or production network requests');

@@ -9,10 +9,11 @@ test('event dates reject calendar rollover, past dates and malformed times', () 
   assert.equal(eventSchema.safeParse({ ...event, startTime: '25:00' }).success, false);
   assert.equal(eventSchema.safeParse(event).success, true);
 });
-test('all quotation details survive parsing', () => {
+test('supported quotation details survive parsing and retired MC text is excluded', () => {
   const value = { ...event, setupRequirements: 'Load-in elevator', otherMusic: 'Dabke', djMc: 'Arabic MC', entrance: 'Entrance', customMix: 'Custom', announcements: 'Cake cutting' };
   const result = eventSchema.parse(value);
-  for (const key of ['setupRequirements', 'otherMusic', 'djMc', 'entrance', 'customMix', 'announcements']) assert.equal(result[key], value[key]);
+  assert.equal(result.djMc,undefined);
+  for (const key of ['setupRequirements', 'otherMusic', 'entrance', 'customMix', 'announcements']) assert.equal(result[key], value[key]);
 });
 const catalog = [{ slug: 'uplights', name: 'Uplights', category: 'lighting', minQuantity: 10, isActive: true }];
 test('quote equipment minimums and identity are enforced on the server', () => {

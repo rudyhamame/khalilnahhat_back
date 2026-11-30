@@ -97,6 +97,7 @@ function registerPayments(app, { requireAuth, requireAdmin, serialize, Model = S
       await sr.save();
     } catch (e) {
       if (booking) await BookingModel.deleteOne({ _id: booking._id });
+      if(e.name==='VersionError')return fail(res,409,'The booking changed while recording this payment. Reload and check the recorded payments before trying again.');
       throw e;
     }
     if (booking) sendConfirmation(sr, cents).catch((e) => console.error('Booking confirmation email failed:', e));

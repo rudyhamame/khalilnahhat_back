@@ -3,6 +3,8 @@
 // or compare against a lifecycle status literal (src/booking-journey.test.js fails the build if one does).
 const contract = require('../contracts/booking-journey.json');
 
+const workflow=require('./booking-workflow-core.mjs').createBookingWorkflow(contract,{quoteTotals:require('./quote-totals').quoteTotals});
+
 const STATUSES = Object.freeze(Object.keys(contract.statuses));
 const STATUS = Object.freeze(Object.fromEntries(STATUSES.map(status => [status.toUpperCase(), status])));
 
@@ -21,7 +23,7 @@ const TABLE = Object.freeze(Object.fromEntries(STATUSES.map(status => {
 const PATH = Object.freeze(['draft', ...contract.path]);
 const PATH_STEPS = Object.freeze(contract.path.map(status => Object.freeze({ status, label: TABLE[status].label, labelAr: TABLE[status].labelAr })));
 
-const rule = status => TABLE[status] || CLOSED;
+const rule = workflow.rule;
 const statusesWhere = fact => STATUSES.filter(status => TABLE[status][fact] === true);
 // What the API sends with each request so no client re-derives these facts.
 const describe = status => ({ status, ...rule(status), path: PATH_STEPS });
@@ -45,12 +47,11 @@ function describeRequest(request){
  if(!TABLE[request.status]||request.status===STATUS.CANCELLED)return {...internal,clientStatus:null,canDiscussAvailability:false,clientCancellable:false,branches:TABLE[request.status]?branchesOf(request,''):null,...(request.declinedBy==='client'?{path:contract.clientPath.map(key=>({status:key,...contract.clientStages[key]}))}:{})};
  const paid=(request.payments||[]).some(p=>!p.voided&&(p.amountCents||0)>0);
  // A booked booking whose whole quote has been received is Paid in full: the final status.
- const netCents=(request.payments||[]).filter(p=>!p.voided).reduce((sum,p)=>sum+(p.amountCents||0),0),totalCents=Math.round(require('./quote-totals').quoteTotals(request).total*100),settled=internal.isBooked&&totalCents>0&&netCents>=totalCents;
- let stage=settled?'paid_in_full':internal.isBooked?'booked':paid?'deposit_paid':request.status===STATUS.ACCEPTED?(request.depositSentAt?'deposit_sent':'quote_accepted'):internal.showsPrices?'quote_ready':availability.status==='unavailable'?'unavailable':availability.status==='available'?'available':'requested';
+ const stage=workflow.stageOf(request,{availability,serialized:false});
  let previous=null,previousKey=null; // the status the booking had before the client's edit replaced it, so the app can still show it
  const display=contract.clientStages[stage];
  const path=contract.clientPath.map(key=>key==='available'&&stage==='unavailable'?'unavailable':key).map(key=>({status:key,...contract.clientStages[key]}));
- return {...internal,...display,clientCancellable:internal.cancellable&&request.status!==STATUS.EXPIRED,clientStatus:stage,previousClientStatus:previousKey,previousLabel:previous?.label||null,previousLabelAr:previous?.labelAr||null,path,branches:branchesOf(request,stage),canDiscussAvailability:stage==='unavailable'&&internal.repriceable&&!(request.payments||[]).some(p=>!p.voided)};
+ return {...internal,...display,canReportDeposit:workflow.state(request,{availability,serialized:false}).canReportDeposit,quoteExpired:workflow.state(request,{availability,serialized:false}).expired,clientCancellable:internal.cancellable&&request.status!==STATUS.EXPIRED,clientStatus:stage,previousClientStatus:previousKey,previousLabel:previous?.label||null,previousLabelAr:previous?.labelAr||null,path,branches:branchesOf(request,stage),canDiscussAvailability:stage==='unavailable'&&internal.repriceable&&!(request.payments||[]).some(p=>!p.voided)};
 }
 // The REAL booking status: one stored key on the booking (requested, available, unavailable, quote_ready, deposit_paid, booked, cancelled), derived from the lifecycle status, availability and payments.
 const bookingStatusOf=request=>request.status===STATUS.CANCELLED?'cancelled':(describeRequest(request).clientStatus||'');

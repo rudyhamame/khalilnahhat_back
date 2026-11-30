@@ -23,8 +23,8 @@ function createQuota({measure,limitBytes,stateFile,send=sendAlert,clock=Date.now
    await load();const ratio=totalOf(usage)/limitBytes;
    if(ratio<.85&&!forced){if(state.warning||state.limit){state={};await save();}return;}
    const level=forced||(ratio>=1?'limit':ratio>=.9?'warning':null);
-   if(!level||state[level]||clock()-(state.lastAttempt||0)<300000)return;
-   state.lastAttempt=clock();await save();
+   if(!level||state[level]||(state['attempt_'+level]!==undefined&&clock()-state['attempt_'+level]<300000))return;
+   state['attempt_'+level]=clock();await save();
    await send(level,usage,limitBytes);state[level]=true;await save();
   });notices=task.catch(()=>{});return task;
  }
@@ -41,14 +41,17 @@ function createQuota({measure,limitBytes,stateFile,send=sendAlert,clock=Date.now
  }
  async function check(){const usage=await measure();if(complete(usage))await notify(usage);return usage;}
  function start(){const run=()=>{if(!stopped)void check().catch(()=>{});};run();const timer=setInterval(run,300000);timer.unref?.();return ()=>{stopped=true;clearInterval(timer);};}
- return {reserve,check,start};
+ return {reserve,check,start,flush:()=>notices};
 }
-let instance;
-function quota(){return instance||=createQuota({measure:()=>require('./disk-usage').measure(),limitBytes:Number(process.env.ECHO_STORAGE_LIMIT_BYTES),stateFile:process.env.ECHO_STORAGE_ALERT_STATE||'/app/.runtime/storage-quota-alerts.json'});}
-async function reserve(bytes){return configured()?quota().reserve(bytes):()=>{};}
+let instance,snapshot=null,reading=null;
+function invalidate(){snapshot=null;}
+async function measured(){if(snapshot&&Date.now()-snapshot.at<2000)return snapshot.usage;reading||=require('./disk-usage').measure().then(usage=>{snapshot={at:Date.now(),usage};return usage;}).finally(()=>{reading=null;});return reading;}
+function quota(){return instance||=createQuota({measure:measured,limitBytes:Number(process.env.ECHO_STORAGE_LIMIT_BYTES),stateFile:process.env.ECHO_STORAGE_ALERT_STATE||'/app/.runtime/storage-quota-alerts.json'});}
+async function reserve(bytes){if(!configured())return ()=>{};const release=await quota().reserve(bytes);return ()=>{release();invalidate();};}
 function growth(req){
  if(!['POST','PUT','PATCH'].includes(req.method))return false;
  const route=req.originalUrl.split('?')[0];
+ if(route==='/api/internal/storage-deployment')return false;
  if(/^\/api\/auth\/(?!signup)/.test(route)||/^\/api\/(?:health|ready|session-token)(?:\/|$)/.test(route))return false;
  if(/\/(?:client-delete|delete|trash|empty-trash|purge)(?:\/|$)/.test(route))return false;
  // The upload store reserves the exact payload size after deduplication.
@@ -58,8 +61,28 @@ function growth(req){
 async function middleware(req,res,next){
  if(!configured()||!growth(req))return next();
  try{
-  const release=await reserve(Math.max(16*1024,Number(req.headers['content-length'])||0));
+  const length=Number(req.headers['content-length']);
+  const release=await reserve(Number.isFinite(length)&&length>0?Math.max(16*1024,length):8*1024**2);
   res.once('finish',release);res.once('close',release);return next();
  }catch(error){return res.status(error.status||503).json({message:error.message,code:error.code});}
 }
 module.exports={configured,totalOf,complete,view,createQuota,reserve,middleware,growth,start:()=>configured()?quota().start():()=>{}};
+
+// Local deployment tools reserve growth in the same process as user uploads.
+// HMAC and a short timestamp window prevent public callers from reserving space.
+const leases=new Map();
+async function deployment(req,res){
+ const crypto=require('node:crypto'),body=req.body||{},time=String(req.get('x-echo-storage-time')||''),signature=String(req.get('x-echo-storage-signature')||''),secret=process.env.MEDIA_SIGNING_KEY;
+ const expected=secret?crypto.createHmac('sha256',secret).update(`${time}:${JSON.stringify(body)}`).digest('hex'):'';
+ if(!secret||!/^\d+$/.test(time)||Math.abs(Date.now()-Number(time))>60000||signature.length!==64||!crypto.timingSafeEqual(Buffer.from(signature),Buffer.from(expected)))return res.status(404).json({message:'Not found.'});
+ if(body.action==='release'){
+  const lease=leases.get(body.token);if(lease){clearTimeout(lease.timer);lease.release();leases.delete(body.token);}return res.json({released:true});
+ }
+ if(body.action!=='reserve'||!Number.isSafeInteger(body.bytes)||body.bytes<0)return res.status(400).json({message:'Invalid storage reservation.'});
+ try{
+  const release=await reserve(body.bytes),token=crypto.randomUUID();
+  const timer=setTimeout(()=>{release();leases.delete(token);},600000);timer.unref();leases.set(token,{release,timer});
+  return res.json({token});
+ }catch(error){return res.status(error.status||503).json({message:error.message,code:error.code});}
+}
+module.exports.deployment=deployment;

@@ -110,3 +110,25 @@ files-and-data total; an external database is explicitly labeled as external and
 is never attributed to OVH disk usage. The disk percentage always describes the
 whole OVH filesystem. Missing components and timed-out directory walks are marked
 as partial counts. No data migration is performed by this counter.
+
+## Echo total storage cap
+
+`ECHO_STORAGE_LIMIT_BYTES=5368709120` enables the 5 GiB (displayed as 5 GB)
+application limit across the counter's website, API/runtime/media, tools and
+external database allocation. Concurrent growth requests and new media reserve
+space before committing; a 2 MiB metadata margin is retained. Reads, file deletion
+and existing-account sign-in stay available. Identical media can be reused.
+Incomplete measurements refuse new growth rather than assuming space is free.
+
+The API checks thresholds at startup and every five minutes. It emails the
+configured administrator address and raises the existing admin-device `storage`
+alert at 90%, and again at the limit or when a write is blocked. Successful alert
+flags survive restarts in `.runtime/storage-quota-alerts.json`; failures retry,
+and cleanup below 85% rearms the alerts. Do not delete this state during a deploy.
+No test notification is sent to the production administrator.
+
+The web/API deployment scripts reserve prospective growth through a signed local
+control endpoint. The app limit is not a host filesystem partition or an Atlas
+cluster quota: database allocation, background services and temporary processing
+can vary. Docker image layers, host logs and unrelated apps remain represented
+only by the separate OVH disk percentage. This feature moves no existing data.

@@ -714,13 +714,15 @@ app.use(
 );
 
 if(require('./vps-media').enabled())require('./vps-media').store().register(app);
+app.use(require('./security-controls').resourceAdmission);
 app.use(require('./storage-quota').middleware);
 require('./cloudflare-mail').registerMailIngress(app);
-app.use(require('./security-controls').resourceAdmission);
 app.use('/api/auth', express.json({ limit: '16kb' }), require('./security-controls').authRateLimit);
 app.use(express.json({ limit: '8mb', type: ['application/json', 'application/webhook+json'], verify(request, _response, buffer) {
   if (request.path === '/api/live-stream/webrtc/webhook') request.rawBody = buffer.toString('utf8');
 } }));
+
+app.post('/api/internal/storage-deployment',require('./storage-quota').deployment);
 
 app.get('/api/health', async (_request, response) => {
   response.json({

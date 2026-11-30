@@ -45,3 +45,11 @@ test('a manifest commit failure after unlink remains retryable and is persisted 
  try{await assert.rejects(store.remove(upload.public_id),/manifest disk failure/);assert.ok(store.metadata(upload.public_id),'metadata stays available for retry');}finally{fs.rename=rename;}
  assert.equal((await store.remove(upload.public_id)).result,'ok');const restored=createStore({directory,origin:'https://media.example',secret:'a-stable-test-secret'});assert.equal(restored.metadata(upload.public_id),null);assert.ok(!(await fs.readdir(directory)).some(name=>name.endsWith('.tmp')));
 });
+
+test('total Echo quota protects new payloads, releases reservations and allows existing duplicates',async t=>{
+ let used=0,reservations=0,releases=0,full=false;
+ const {store}=await fixture(t,{reserveStorage:async bytes=>{reservations++;if(full)throw Object.assign(Error('Echo total full'),{status:507});used+=bytes;return ()=>{releases++;};}});
+ const first=await store.upload(png);assert.equal(used,png.length);assert.equal(releases,1);
+ full=true;assert.equal((await store.upload(png)).public_id,first.public_id);assert.equal(reservations,1);
+ await assert.rejects(store.upload(png,{type:'authenticated'}),error=>error.status===507);assert.equal(Object.keys(store.load().assets).length,1);
+});

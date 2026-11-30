@@ -4,6 +4,7 @@
   "description": "Minimal booking API for the Khalil Nahhat portfolio site.",
   "main": "src/server.js",
   "scripts": {
+    "test:storage-quota": "node --test src/storage-quota.test.js src/disk-usage.test.js test/vps-media.test.js",
     "dev": "nodemon",
     "start": "node src/server.js",
     "check": "npm run check:booking-tree && node --check src/server.js",

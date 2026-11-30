@@ -17,18 +17,21 @@ async function syncBookingProfile(user,{Booking=require('./models').ServiceReque
   const after=applyAccountProfile(before,user);
   const profileChanged=Object.entries(accountProfile(user)).some(([path,value])=>JSON.stringify(before.customer?.[path.split('.')[1]]??null)!==JSON.stringify(value??null));
   if(!profileChanged)continue;
+  const journey=require('./booking-journey'),previous=require('./booking-availability').availabilityFor(booking),rule=journey.rule(booking.status);
+  const freshQuote=rule.repriceable&&!rule.isBooked&&!(booking.payments||[]).some(payment=>!payment.voided);
+  if(freshQuote)require('./fresh-booking-quote').archiveQuote(booking);
   const event=copy(booking.event||{});
   booking.modificationHistory=[...(booking.modificationHistory||[])].slice(-19).concat({at,source:'personal-info',before,event,after:copy(after)});
   booking.modificationCount=(booking.modificationCount||0)+1;
   booking.modifiedAt=at;booking.quoteRevision=(booking.quoteRevision||0)+1;
   // A modification undoes the steps after it, like any other edit of a booking the team already acted on: the date confirmation and the quote are withdrawn
   // and the booking goes back for a new availability check (not once it is booked or has a payment).
-  const journey=require('./booking-journey'),previous=require('./booking-availability').availabilityFor(booking),rule=journey.rule(booking.status);
-  if(!rule.isBooked&&(previous.informedAt||rule.showsPrices)&&!(booking.payments||[]).some(payment=>!payment.voided)){
+  if(freshQuote&&(previous.informedAt||rule.showsPrices)){
    if(previous.informedAt)booking.availabilityHistory=[...(booking.availabilityHistory||[]),{...previous,window:booking.availabilityWindow,changedAt:at}];
    booking.availabilityAcceptedAt=null;booking.availabilityUnavailableAt=null;booking.availabilityReason='';booking.availabilityWindow='';
    booking.status=journey.STATUS.PENDING;booking.acceptedAt=null;booking.expiresAt=null;booking.reminderSentAt=null;
   }
+  if(freshQuote)require('./fresh-booking-quote').clearQuote(booking);
   booking.order=after;
   booking.customerName=[user.firstName,user.lastName].filter(Boolean).join(' ');
   booking.customerEmail=user.email;

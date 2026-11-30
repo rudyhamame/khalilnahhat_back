@@ -148,8 +148,9 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     const equipmentPatch=rentalDisabled?{path:'equipment',value:[]}:patches.find(patch=>patch.path==='equipment');
     const servicePatches=patches.filter(patch=>SERVICE_CHOICES.has(patch.path)||patch.path==='services'||patch.path==='rental.requested');
     if(servicePatches.length&&(journey.rule(sr.status).isBooked||sr.status===STATUS.ACCEPTED))return res.status(409).json({message:'Contact us to change services after accepting the quote.'});
-    // Any client edit of a booking the team already acted on sends it back to the administrator for approval (not once it is booked).
-    const reset = (affectsAvailability || (!admin && !journey.rule(sr.status).isBooked)) && (previous.informedAt || journey.rule(sr.status).showsPrices);
+    // Every modification of an unpaid, open booking requires a fresh availability check and quote.
+    const freshQuote=journey.rule(sr.status).repriceable&&!journey.rule(sr.status).isBooked&&!(sr.payments||[]).some(p=>!p.voided);
+    const reset = freshQuote && Boolean(previous.informedAt || journey.rule(sr.status).showsPrices);
     if (affectsAvailability && (sr.payments || []).some(p => !p.voided)) return res.status(409).json({ message: 'This detail changes your date, venue or event. Contact us to change it after a payment.' });
     if (equipmentPatch && (journey.rule(sr.status).isBooked || sr.status === STATUS.ACCEPTED)) return res.status(409).json({message:'Contact us to change equipment after accepting the quote.'});
     let equipmentItems;
@@ -183,6 +184,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     if(JSON.stringify(next)===JSON.stringify(sr.order.toObject ? sr.order.toObject() : sr.order))return res.json({item:serialize(sr,admin),reset:false});
     if (reset && !parsed.data.acknowledgeReset) return res.status(409).json({ code: 'RESET_REQUIRED', message: 'Submitting these changes sends your booking back for a new availability check and withdraws the current quote.' });
     const {removedBookingFiles,stripRemovedFiles}=require('./booking-file-cleanup');
+    if(freshQuote)require('./fresh-booking-quote').archiveQuote(sr);
     const removedFiles=removedBookingFiles(sr.order,next);
     const cleanupKeys=removedFiles.length?await require('./permanent-deletion').prepare(removedFiles):[];
     // One history entry per Save modification: the order before it and, once its edits are in, the order after it. Undo reverts just that entry's changes.
@@ -222,6 +224,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
       sr.availabilityAcceptedAt = null; sr.availabilityUnavailableAt = null; sr.availabilityReason = ''; sr.availabilityWindow = '';
       sr.status = STATUS.PENDING; sr.acceptedAt = null; sr.expiresAt = null; sr.reminderSentAt = null; sr.quoteRevision = (sr.quoteRevision || 0) + 1;
     }
+    if(freshQuote)require('./fresh-booking-quote').clearQuote(sr);
     try { await sr.save(); } catch (error) { if (error.name === 'VersionError') return res.status(409).json({ message: 'The booking changed. Reload before continuing.' }); throw error; }
     const cleanup=cleanupKeys.length?await require('./permanent-deletion').finish(cleanupKeys):{pending:false};
     // A client's modification sends no notification email.

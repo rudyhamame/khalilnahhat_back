@@ -24,7 +24,7 @@ function summarize(item) {
     },
     services: (item.items || []).map(line => ({ name: line.name, quantity: line.quantity })),
     // Prices only once the client may see them, exactly like the dashboard.
-    quote: journey.showsPrices ? { currency: item.currency, total: item.total, deposit: item.deposit, balance: item.balance, validUntil: item.expiresAt || null } : null,
+    quote: journey.showsPrices ? { currency: item.currency, total: item.total, deposit: item.deposit, balance: item.balance, validUntil: journey.expires ? item.expiresAt || null : null } : null,
     depositSentAt:item.depositSentAt||null,
     depositPaidCents: item.depositPaidCents || 0,
     changeRequest: item.changeRequest || null,

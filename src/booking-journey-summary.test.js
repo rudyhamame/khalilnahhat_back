@@ -59,3 +59,8 @@ test('booking data includes the owner’s journey and passes the owner through; 
   assert.deepEqual(failed.journey, { status: 'unavailable', data: null });
   assert.equal(failed.reserved, false);
 });
+
+test('accepted quotes no longer carry an active expiry in the assistant summary',()=>{
+ const summary=summarize(serialized('accepted',{expiresAt:'2000-01-01T00:00:00Z'}));
+ assert.equal(summary.quote.validUntil,null);assert.equal(summary.journey.expires,false);
+});

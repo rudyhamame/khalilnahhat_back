@@ -137,6 +137,11 @@ test('isolated real database: client and admin complete the dashboard booking jo
  await call(endpoint+'/quote',{method:'PATCH',token:admin,body:quote()});current=await snapshot('fresh quote published','quote_ready');
  await call(endpoint+'/accept',{method:'POST',token:client,body:{quoteRevision:current.quoteRevision}});
  current=await snapshot('client accepted quote','quote_accepted');assert.ok(current.acceptedAt);
+ await call(endpoint+'/deposit-sent',{method:'POST',token:other,body:{quoteRevision:current.quoteRevision,confirmation:'DEPOSIT_SENT'},status:404});
+ await call(endpoint+'/deposit-sent',{method:'POST',token:client,body:{quoteRevision:current.quoteRevision,confirmation:'DEPOSIT_SENT'}});
+ current=await snapshot('client reported deposit sent','deposit_sent');
+ assert.ok(current.depositSentAt);assert.equal(current.payments.length,0);assert.equal(current.journey.isBooked,false);
+ await call(endpoint+'/deposit-sent',{method:'POST',token:client,body:{quoteRevision:current.quoteRevision,confirmation:'DEPOSIT_SENT'}});
  const payment=amount=>({kind:'deposit',amount,method:'etransfer'});
  await call(endpoint+'/payments',{method:'POST',token:client,body:payment(30),status:401});
  await call(endpoint+'/payments',{method:'POST',token:admin,body:payment(10),status:201});

@@ -49,6 +49,17 @@ function registerDomainMail(
   router.get("/storage", async (_req, res) =>
     res.json(service.storage ? await service.storage() : {}),
   );
+  router.post('/folders/:folderId/trash',async(req,res)=>{
+    const folderId=checked(folder,req.params.folderId);
+    checked(z.object({confirmation:z.literal('MOVE_ALL_TO_TRASH')}).strict(),req.body);
+    if(!service.trashAll)throw fail(405,'This provider does not support deleting a folder of messages here.');
+    res.json(await service.trashAll(folderId));
+  });
+  router.delete('/trash',async(req,res)=>{
+    checked(z.object({confirmation:z.literal('EMPTY_TRASH')}).strict(),req.body);
+    if(!service.emptyTrash)throw fail(405,'This provider does not support emptying Trash here.');
+    res.json(await service.emptyTrash());
+  });
   router.get("/messages", async (req, res) => {
     const query = checked(
       z.object({

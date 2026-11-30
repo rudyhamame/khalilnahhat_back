@@ -242,5 +242,20 @@ const mongoStore = {
       return { confirmed: true };
     });
   },
+  async trashAll(folder) {
+    const result=await Message.updateMany(scope(folder,{state:{$ne:'pending'}}),{$set:{folder:'3',previousFolder:folder}});
+    return {confirmed:true,moved:result.modifiedCount};
+  },
+  async emptyTrash() {
+    return transaction(async session=>{
+      const filter=scope('3',{state:{$ne:'pending'}});
+      const [summary]=await Message.aggregate([{$match:filter},{$group:{_id:null,count:{$sum:1},bytes:{$sum:'$bytes'}}}]).session(session);
+      if(!summary)return {confirmed:true,removed:0,bytesFreed:0};
+      const result=await Message.deleteMany(filter,{session});
+      if(result.deletedCount!==summary.count)throw fail(409,'Trash changed. Refresh before emptying it again.');
+      if(summary.bytes)await Quota.updateOne({_id:BOOKINGS},{$inc:{bytes:-summary.bytes}},{session});
+      return {confirmed:true,removed:result.deletedCount,bytesFreed:summary.bytes};
+    });
+  },
 };
 module.exports = { mongoStore };

@@ -65,7 +65,7 @@ function createCloudflareMail({
           messageBytes: MAX_EMAIL_BYTES,
           storageBytes: MAX_STORAGE_BYTES,
         },
-        capabilities: { search: true, read: true, move: true, remove: true },
+        capabilities: { search: true, read: true, move: true, remove: true, bulkDelete:true },
       };
     },
     async folders() {
@@ -146,6 +146,11 @@ function createCloudflareMail({
       if (!objectId(id)) throw fail(400, "Choose a valid message.");
       return store.remove(id);
     },
+    async trashAll(folder) {
+      if(!validFolder(folder)||folder==='3')throw fail(400,'Choose a folder other than Trash.');
+      return store.trashAll(folder);
+    },
+    emptyTrash:()=>store.emptyTrash(),
     receive: createReceiver({ env, store, clock, parser }),
     send: createSender({ env, store, clock, fetchImpl, renderEmail }),
   };

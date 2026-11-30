@@ -62,7 +62,7 @@ function registerServiceRequestSubmission(app, { requireAuth, ServiceRequest, Eq
     // Snapshot only this authenticated owner's draft conversation. Never accept
     // transcript text supplied in the submission body or load another owner.
     let conversation=null;
-    if(parsed.data.draftId){
+    if(parsed.data.draftId&&parsed.data.conversationMessageIds?.length){
       try{
         const saved=await loadConversation(String(user._id||user.id),parsed.data.draftId);
         const savedIds=new Set((saved?.messages||[]).map(message=>message.id));

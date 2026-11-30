@@ -124,3 +124,10 @@ test('booking submission waits for every owned conversation message and snapshot
  rows.push({id:randomUUID(),role:'user',content:'Another booking',mode:'chat'});
  assert.equal(f.saved[0].conversation.messages.length,2);
 });
+
+test("cart bookings do not load or wait for a removed AI conversation",async t=>{
+ const {randomUUID}=require("node:crypto");let calls=0;
+ const f=await fixture(t,{loadConversation:async()=>{calls++;throw Error("Conversation unavailable");}});
+ const result=await f.post({...payload(),draftId:randomUUID()});
+ assert.equal(result.status,201);assert.equal(calls,0);assert.equal(f.saved.length,1);
+});

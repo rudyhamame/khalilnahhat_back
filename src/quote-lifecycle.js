@@ -142,6 +142,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
       if (!eventOrder.validValue(field, value)) return res.status(400).json({ message: 'That value is not valid for this detail.', fields:[path] });
     }
     if (parsed.data.quoteRevision !== undefined && parsed.data.quoteRevision !== (sr.quoteRevision || 0)) return res.status(409).json({ message: 'The booking changed. Reload before editing.' });
+    const revisionBefore=sr.quoteRevision||0;
     const availability = require('./booking-availability'), previous = availability.availabilityFor(sr);
     const affectsAvailability = patches.some(({path})=>AFFECTS_AVAILABILITY(path)||path==='equipment'||path==='services'||path==='rental.requested'||SERVICE_CHOICES.has(path));
     const rentalDisabled=patches.some(patch=>patch.path==='rental.requested'&&patch.value!==true);
@@ -224,7 +225,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
       sr.availabilityAcceptedAt = null; sr.availabilityUnavailableAt = null; sr.availabilityReason = ''; sr.availabilityWindow = '';
       sr.status = STATUS.PENDING; sr.acceptedAt = null; sr.expiresAt = null; sr.reminderSentAt = null; sr.quoteRevision = (sr.quoteRevision || 0) + 1;
     }
-    if(freshQuote)require('./fresh-booking-quote').clearQuote(sr);
+    if(freshQuote){require('./fresh-booking-quote').clearQuote(sr);sr.quoteRevision=revisionBefore+1;}
     try { await sr.save(); } catch (error) { if (error.name === 'VersionError') return res.status(409).json({ message: 'The booking changed. Reload before continuing.' }); throw error; }
     const cleanup=cleanupKeys.length?await require('./permanent-deletion').finish(cleanupKeys):{pending:false};
     // A client's modification sends no notification email.

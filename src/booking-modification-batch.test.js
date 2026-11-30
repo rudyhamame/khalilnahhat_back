@@ -51,4 +51,7 @@ test('each modification archives its old quote and requires new admin availabili
  const again=await save([{path:'additional.notes',value:'Another version'}],{quoteRevision:sr.quoteRevision,acknowledgeReset:true});
  assert.equal(again.code,200);assert.equal(sr.items[0].unitPrice,null);assert.equal(availability.availabilityFor(sr).status,'pending');
  assert.equal(sr.quoteHistory.length,1);
+ const revision=sr.quoteRevision;
+ const last=await save([{path:'additional.notes',value:'Unpublished edit'}],{quoteRevision:revision});
+ assert.equal(last.code,200);assert.equal(sr.quoteRevision,revision+1);
 });

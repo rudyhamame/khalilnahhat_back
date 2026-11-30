@@ -4,6 +4,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 const journey = require('./booking-journey');
 const { ServiceRequest } = require('./models');
+test('quote acceptance and deposit are separate real stages with audience-specific labels',()=>{
+ const accepted=journey.describeRequest({status:journey.STATUS.ACCEPTED,acceptedAt:new Date(),items:[],payments:[]});
+ assert.equal(accepted.clientStatus,'quote_accepted');assert.equal(accepted.clientNext,'pay_deposit');
+ assert.ok(accepted.canRecordDeposit);assert.ok(accepted.path.some(step=>step.status==='quote_accepted'));
+ const deposit=journey.describeRequest({status:journey.STATUS.ACCEPTED,acceptedAt:new Date(),items:[],payments:[{amountCents:100,voided:false}]});
+ assert.equal(deposit.clientStatus,'deposit_paid');assert.equal(deposit.clientNext,'wait_for_confirmation');
+ const contract=require('../contracts/booking-journey.json');
+ for(const stage of ['quote_accepted','deposit_paid'])assert.notEqual(contract.clientStages[stage].label,contract.clientStages[stage].adminLabel);
+});
 
 test('every status the database allows has exactly one journey row, and no row is invented', () => {
   const allowed = ServiceRequest.schema.path('status').enumValues;

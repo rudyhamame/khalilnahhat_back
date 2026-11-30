@@ -92,7 +92,7 @@ function registerPayments(app, { requireAuth, requireAdmin, serialize, Model = S
     }
 
     sr.payments.push({ kind, amountCents: kind === 'refund' ? -cents : cents, method, reference, paidAt: receivedAt || new Date() });
-    if (booking) sr.status = journey.STATUS.CONFIRMED;
+    if (booking) { sr.status = journey.STATUS.CONFIRMED; sr.confirmedAt = new Date(); }
     try {
       await sr.save();
     } catch (e) {

@@ -89,7 +89,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     else if(parsed.data.decision==='unavailable'){
       sr.availabilityAcceptedAt=null;sr.availabilityUnavailableAt=new Date();sr.availabilityReason=parsed.data.reason;
       sr.status=STATUS.PENDING;sr.acceptedAt=null;sr.expiresAt=null;sr.reminderSentAt=null;
-    }else{sr.status=STATUS.CANCELLED;sr.declinedBy='admin';}
+    }else{sr.status=STATUS.CANCELLED;sr.declinedBy='admin';sr.cancelledAt=new Date();}
     sr.availabilityWindow=availability.windowKey(sr);
     if(parsed.data.decision!=='accept')sr.quoteRevision=(sr.quoteRevision||0)+1;
     try{await sr.save();}catch(error){if(error.name==='VersionError')return res.status(409).json({message:'The booking changed. Reload before continuing.'});throw error;}
@@ -368,6 +368,12 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     if(req.body?.quoteRevision!==undefined && req.body.quoteRevision!==(sr.quoteRevision||0))return res.status(409).json({message:'The quote changed. Review the latest prices before accepting.'});
     sr.status = STATUS.ACCEPTED;
     sr.acceptedAt = new Date();
+    if(sr.quotedAt){
+      const history=[...(sr.quoteHistory||[])],index=history.findIndex(quote=>+new Date(quote.at)===+new Date(sr.quotedAt));
+      const entry={...(index>=0?(history[index].toObject?history[index].toObject():history[index]):{at:sr.quotedAt,quoteRevision:sr.quoteRevision||0}),acceptedAt:sr.acceptedAt};
+      if(index>=0)history[index]=entry;else history.push(entry);
+      sr.quoteHistory=history;
+    }
     try{await sr.save();}catch(error){if(error.name==='VersionError')return res.status(409).json({message:'The booking changed. Reload before continuing.'});throw error;}
     void notify(sr,'booking-quote-accepted'); void notify(sr,'booking-accepted-admin');
     return res.json({ item: serialize(sr, false) });

@@ -7,7 +7,7 @@ const needsFreshQuote=request=>Boolean(request.modifiedAt&&(
 // quote. The selected services/equipment and previous publications stay intact.
 function archiveQuote(request){
  if(!request.quotedAt)return;
- const snapshot={at:request.quotedAt,quoteRevision:request.quoteRevision||0,
+ const snapshot={at:request.quotedAt,acceptedAt:request.acceptedAt||null,quoteRevision:request.quoteRevision||0,
   items:structuredClone((request.items||[]).map(plain)),
   discountType:request.discountType,discountValue:request.discountValue,
   taxPercent:request.taxPercent,depositAmount:request.depositAmount,

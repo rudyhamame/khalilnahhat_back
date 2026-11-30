@@ -263,6 +263,7 @@ const serviceRequestSchema = new mongoose.Schema(
     expiresAt: { type: Date, default: null },
     reminderSentAt: { type: Date, default: null },
     acceptedAt: { type: Date, default: null },
+    confirmedAt: { type: Date, default: null },
     changeRequest: { type: String, default: '' },
     changeRequestedAt: { type: Date, default: null },
     cancelledAt: { type: Date, default: null },

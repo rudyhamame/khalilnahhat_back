@@ -370,6 +370,7 @@ function serializeServiceRequest(serviceRequest, includeQuote = true) {
       : null,
     createdAt: serviceRequest.createdAt,
     quotedAt: serviceRequest.quotedAt,
+    confirmedAt: serviceRequest.confirmedAt || null,
     quoteHistory: serviceRequest.quoteHistory || [],
     offerDeclinedAt: serviceRequest.offerDeclinedAt || null,
     withdrawalHistory: serviceRequest.withdrawalHistory || [],

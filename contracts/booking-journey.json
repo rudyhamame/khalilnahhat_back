@@ -135,6 +135,7 @@
     "requested",
     "available",
     "quote_ready",
+    "quote_accepted",
     "deposit_paid",
     "booked",
     "paid_in_full"
@@ -149,8 +150,8 @@
       "clientNext": "wait_for_availability"
     },
     "modified": {
-      "label": "Booking modified",
-      "labelAr": "تم تعديل الحجز",
+      "label": "Your booking was modified",
+      "labelAr": "تم تعديل حجزك",
       "adminLabel": "Booking modified",
       "adminLabelAr": "تم تعديل الحجز",
       "step": 0,
@@ -168,7 +169,9 @@
       "label": "Booking date unavailable",
       "labelAr": "تاريخ الحجز غير متاح",
       "step": 1,
-      "clientNext": "optional_availability_meeting"
+      "clientNext": "optional_availability_meeting",
+      "adminLabel": "Booking date marked unavailable",
+      "adminLabelAr": "تم تحديد تاريخ الحجز كغير متاح"
     },
     "quote_ready": {
       "label": "Booking quote ready",
@@ -182,29 +185,32 @@
       "labelAr": "تم دفع العربون",
       "adminLabel": "Deposit received",
       "adminLabelAr": "تم استلام العربون",
-      "step": 3,
+      "step": 4,
       "clientNext": "wait_for_confirmation"
     },
     "booked": {
-      "label": "Booked",
-      "labelAr": "تم الحجز",
-      "step": 4,
-      "clientNext": "plan_the_event"
+      "label": "Your booking is confirmed",
+      "labelAr": "تم تأكيد حجزك",
+      "step": 5,
+      "clientNext": "plan_the_event",
+      "adminLabel": "Booking confirmed",
+      "adminLabelAr": "تم تأكيد الحجز"
     },
     "paid_in_full": {
-      "label": "Paid in full",
-      "labelAr": "مدفوع بالكامل",
-      "adminLabel": "Paid in full",
-      "adminLabelAr": "مدفوع بالكامل",
-      "step": 5,
+      "label": "Your booking is paid in full",
+      "labelAr": "تم دفع قيمة حجزك بالكامل",
+      "adminLabel": "Full payment received",
+      "adminLabelAr": "تم استلام المبلغ بالكامل",
+      "step": 6,
       "clientNext": "plan_the_event"
     },
     "quote_accepted": {
-      "label": "Client accepted booking quote",
-      "labelAr": "قبل العميل عرض سعر الحجز",
-      "adminLabel": "Client accepted booking quote",
+      "label": "You accepted the booking quote",
+      "labelAr": "قبلتَ عرض سعر الحجز",
+      "adminLabel": "Client accepted the booking quote",
       "adminLabelAr": "قبل العميل عرض سعر الحجز",
-      "step": 2
+      "step": 3,
+      "clientNext": "pay_deposit"
     },
     "best_offer_requested": {
       "label": "Offer sent",
@@ -214,8 +220,8 @@
       "step": 2
     },
     "cancelled_by_client": {
-      "label": "Withdrawn by client",
-      "labelAr": "سحب العميل الحجز",
+      "label": "You withdrew this booking",
+      "labelAr": "سحبتَ هذا الحجز",
       "adminLabel": "Withdrawn by client",
       "adminLabelAr": "سحب العميل الحجز",
       "step": null

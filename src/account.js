@@ -64,7 +64,7 @@ function registerAccount(app, { requireAuth, getFrontendUrl }) {
     if (!parsed.success) return res.status(400).json({ message: 'Choose a password of at least 8 characters.' });
     const user = await User.findOneAndUpdate(
       { resetTokenHash: sha(parsed.data.token), resetExpires: { $gt: new Date() } },
-      { passwordHash: await hashPassword(parsed.data.password), ...require('./account-sessions').clearFields(), resetTokenHash: '', resetExpires: null, emailVerified: true },
+      { passwordHash: await hashPassword(parsed.data.password), hasPassword: true, ...require('./account-sessions').clearFields(), resetTokenHash: '', resetExpires: null, emailVerified: true },
     );
     return user ? res.json({ ok: true }) : res.status(400).json({ message: 'This reset link is invalid or expired.' });
   });

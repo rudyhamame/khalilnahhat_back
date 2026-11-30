@@ -7,4 +7,9 @@ async function findPasswordAccount(User, {email, username}) {
   }
   return User.findOne({username:username.trim().toLowerCase()});
 }
-module.exports={findPasswordAccount};
+// Older local accounts already had a password; Google-only and guest accounts
+// used an unknowable random hash until their owner chose a password.
+function hasPassword(user) {
+  return typeof user.hasPassword === 'boolean' ? user.hasPassword : !user.googleSubject && !user.isGuest;
+}
+module.exports={findPasswordAccount,hasPassword};

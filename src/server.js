@@ -317,6 +317,7 @@ function serializeUser(user) {
     skipHome: user.skipHome === true,
     avatarVersion: user.avatarVersion || 0,
     emailVerified: Boolean(user.emailVerified),
+    hasPassword: require('./password-account').hasPassword(user),
     isAdmin: isAdminUser(user),
   };
 }
@@ -873,6 +874,7 @@ app.post('/api/auth/login', async (request, response) => {
     user.isAdmin = true;
   }
 
+  user.hasPassword = true;
   const token = await accountSessions.issueSession(user, request, isAdminUser);
 
   return response.json({
@@ -909,6 +911,7 @@ app.post('/api/auth/signup', async (request, response) => {
     username: normalizedUsername,
     email: parsed.data.email.toLowerCase(),
     passwordHash: await hashPassword(parsed.data.password),
+    hasPassword: true,
     isAdmin: normalizedUsername === ADMIN_USERNAME,
     awaitingVerification: true,
   });

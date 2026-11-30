@@ -8,6 +8,7 @@ const userSchema = new mongoose.Schema(
     lastName: { type: String, required() { return !this.googleSubject; }, trim: true },
     username: { type: String, required: true, unique: true, trim: true, lowercase: true },
     passwordHash: { type: String, required: true },
+    hasPassword: { type: Boolean, default: undefined },
     email: { type: String, required: true, trim: true, lowercase: true },
     phoneNumber: { type: String, default: '', trim: true },
     company: { type: String, default: '', trim: true },

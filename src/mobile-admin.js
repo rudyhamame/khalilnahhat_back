@@ -202,7 +202,7 @@ function registerMobileAdmin(app, { requireAdmin, requireAuth, serializeRequest 
     if(!parsed.success) return fail(res,400,'Enter a name, valid email and a username with at least three characters.');
     if(ADMIN_USERNAMES.has(parsed.data.username)) return fail(res,409,'That administrator username is reserved.');
     try {
-      const u=await User.create({...parsed.data,phoneNumber:parsed.data.phoneNumber || 'Not provided',passwordHash:await hashPassword(crypto.randomBytes(40).toString('hex')),isAdmin:false,emailVerified:false});
+      const u=await User.create({...parsed.data,phoneNumber:parsed.data.phoneNumber || 'Not provided',passwordHash:await hashPassword(crypto.randomBytes(40).toString('hex')),hasPassword:false,isAdmin:false,emailVerified:false});
       res.status(201).json({item:clientView(u),message:'Client created. They can set their own password through Forgot password.'});
     } catch(e) { if(e.code===11000) return fail(res,409,'That username is already in use.'); throw e; }
   });

@@ -94,6 +94,7 @@ function registerBookingSignup(app, { User, serializeUser, isAdminUser, issueSes
       let user = existing;
       if (user) { await User.updateOne({ _id: user._id }, { ...row.profile, emailVerified: true, awaitingVerification: false }); Object.assign(user, row.profile, { emailVerified: true, awaitingVerification: false }); }
       else { user = await User.create({ username: `client-${crypto.randomUUID()}`, ...row.profile, email: address, isAdmin: false, awaitingVerification: false, emailVerified: true }); require('./admin-alerts').alert('signup'); }
+      user.hasPassword = true;
       const token = await issueSession(user, req, isAdminUser);
       return res.json({ token, user: serializeUser(user) });
     } catch (error) {

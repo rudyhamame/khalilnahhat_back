@@ -49,7 +49,7 @@ function registerGoogleAuth(app, { User, serializeUser, isAdminUser, clientId = 
         if (matches.length) {
           user = matches[0];
           if (matches.length !== 1 || user.googleSubject || user.isBlocked || ((user.isAdmin || isAdminUser(user)) && !canUseAdminGoogle(user, email)) || !(email.endsWith('@gmail.com') || profile.hd)) return res.status(409).json({ message: 'Please sign in to your existing account with your email address and password.' });
-          user = await User.findOneAndUpdate({ _id: user._id, username: user.username, email: user.email, isAdmin: canUseAdminGoogle(user, email) && user.isAdmin ? true : { $ne: true }, isBlocked: { $ne: true }, googleSubject: { $exists: false } }, { $set: { googleSubject: profile.sub, emailVerified: true } }, { new: true });
+          user = await User.findOneAndUpdate({ _id: user._id, username: user.username, email: user.email, isAdmin: canUseAdminGoogle(user, email) && user.isAdmin ? true : { $ne: true }, isBlocked: { $ne: true }, googleSubject: { $exists: false } }, { $set: { googleSubject: profile.sub, emailVerified: true, hasPassword: require('./password-account').hasPassword(user) } }, { new: true });
           if (!user) return res.status(409).json({ message: 'Your account changed. Please try signing in again.' });
         } else {
           user = await User.create({
@@ -60,6 +60,7 @@ function registerGoogleAuth(app, { User, serializeUser, isAdminUser, clientId = 
             email, emailVerified: true, phoneNumber: '', isAdmin: false,
             // Google accounts have no usable local password. Password reset can add one.
             passwordHash: await hashPassword(crypto.randomBytes(48).toString('hex')),
+            hasPassword: false,
           });
           require('./admin-alerts').alert('signup');
         }

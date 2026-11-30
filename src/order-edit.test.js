@@ -41,9 +41,9 @@ test('client-step-back: the client undoes their acceptance, a best-offer request
  assert.equal(notified.at(-1)[1],'booking-client-step-back-admin'); // the team is told
  sr={...mk(),status:'accepted',payments:[{amountCents:5000}]};r=await run({to:'quote'});assert.equal(r.code,409); // money recorded: cannot be undone
  sr={...mk(),status:'accepted',expiresAt:new Date(Date.now()-1000)};r=await run({to:'quote'});assert.equal(r.code,409); // the quote lapsed
- sr={...mk(),status:'cancelled',declinedBy:'client',cancelledFromStatus:'quoted'};r=await run({to:'restore'});assert.equal(r.code,200);assert.equal(sr.status,'quoted');assert.equal(sr.declinedBy,'');
- sr={...mk(),status:'cancelled',declinedBy:'client',cancelledFromStatus:'confirmed'};r=await run({to:'restore'});assert.equal(r.code,409); // a confirmed date may have been taken
- sr={...mk(),status:'cancelled',declinedBy:'admin',cancelledFromStatus:'quoted'};r=await run({to:'restore'});assert.equal(r.code,409); // only the client's own cancellation
+ sr={...mk(),status:'cancelled',declinedBy:'client',cancelledFromStatus:'quoted'};r=await run({to:'restore'});assert.equal(r.code,403);assert.equal(sr.status,'cancelled'); // a withdrawn booking is a dead end for the client: only the administrator revives it
+ sr={...mk(),status:'cancelled',declinedBy:'client',cancelledFromStatus:'confirmed'};r=await run({to:'restore'});assert.equal(r.code,403); // the client never restores a withdrawn booking
+ sr={...mk(),status:'cancelled',declinedBy:'admin',cancelledFromStatus:'quoted'};r=await run({to:'restore'});assert.equal(r.code,403);
  sr=mk();r=await run({to:'quote'},'someone-else');assert.equal(r.code,404);
 });
 

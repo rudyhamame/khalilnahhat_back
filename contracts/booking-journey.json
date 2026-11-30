@@ -214,10 +214,10 @@
       "step": 2
     },
     "cancelled_by_client": {
-      "label": "Booking canceled by client",
-      "labelAr": "ألغى العميل الحجز",
-      "adminLabel": "Booking canceled by client",
-      "adminLabelAr": "ألغى العميل الحجز",
+      "label": "Withdrawn by client",
+      "labelAr": "سحب العميل الحجز",
+      "adminLabel": "Withdrawn by client",
+      "adminLabelAr": "سحب العميل الحجز",
       "step": null
     }
   },

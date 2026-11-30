@@ -306,6 +306,16 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     return res.json({item:serialize(sr,false),notificationSent:!!mail?.sent});
   });
 
+  // The administrator revives a booking the client withdrew: it returns to the step it was withdrawn from.
+  app.post('/api/service-requests/:id/revive', requireAdmin, async (req, res) => {
+    const sr = await find(req.params.id);
+    if (!sr) return notFound(res);
+    const back = sr.cancelledFromStatus;
+    if (sr.status !== STATUS.CANCELLED || sr.declinedBy !== 'client' || !back || !journey.rule(back).cancellable || journey.rule(back).isBooked || (sr.payments || []).some(p => !p.voided)) return res.status(409).json({ message: 'This booking cannot be revived.' });
+    sr.status = back; sr.declinedBy = ''; sr.cancelledAt = null; sr.cancelledAtStage = ''; sr.cancelledFromStatus = '';
+    try { await sr.save(); } catch (error) { if (error.name === 'VersionError') return res.status(409).json({ message: 'The booking changed. Reload before continuing.' }); throw error; }
+    return res.json({ item: serialize(sr, true) });
+  });
   // The client steps BACK through their own decisions (never the team's): undo the acceptance or the best-offer request (the quote awaits their decision again),
   // or restore a booking they cancelled to the status it had. Refused once money is recorded, once the quote lapsed, or when the date could have been taken (a confirmed booking).
   app.post('/api/service-requests/:id/client-step-back', requireAuth, async (req, res) => {
@@ -313,6 +323,8 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     if (!parsed.success) return res.status(400).json({ message: 'Choose a step to go back to.' });
     const sr = await find(req.params.id);
     if (!own(req, sr)) return notFound(res);
+    // A withdrawn booking is a dead end for the client: only the administrator can revive it (POST /revive).
+    if (parsed.data.to === 'restore') return res.status(403).json({ message: 'A withdrawn booking can only be revived by the administrator.' });
     const paid = (sr.payments || []).some(p => !p.voided);
     if (parsed.data.quoteRevision !== undefined && parsed.data.quoteRevision !== (sr.quoteRevision || 0)) return res.status(409).json({ message: 'The booking changed. Reload before continuing.' });
     if (parsed.data.to === 'quote') {

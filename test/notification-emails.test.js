@@ -19,7 +19,7 @@ const draft=item=>({revision:item.revision,enabled:item.enabled,subject:item.sub
 const payload={to:[{email:'recipient@example.test',name:'Alex'}],subject:'Original subject',htmlContent:'<p>Original rich email</p>',tags:['password-reset'],notificationContext:{actionUrl:'https://example.test/reset?token=private-token'}};
 
 test('all current events have valid defaults and share a branded design before customization',async()=>{
- const {service,rows}=fixture();const events=await service.list();assert.equal(events.length,39);
+ const {service,rows}=fixture();const events=await service.list();assert.equal(events.length,catalog.length);
  for(const event of events){assert.equal(event.enabled,true);validate(event.id,draft(event));}
  const actual=await service.apply(payload);assert.match(actual.htmlContent,/Echo Event Entertainment/);assert.match(actual.htmlContent,/<img /);assert.match(actual.subject,/Reset your password/);assert.ok(actual.htmlContent.includes(payload.notificationContext.actionUrl));assert.equal(actual.notificationContext,undefined);assert.equal(rows.size,0);
 });

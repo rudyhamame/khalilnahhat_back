@@ -102,7 +102,18 @@ function registerPayments(app, { requireAuth, requireAdmin, serialize, Model = S
       throw e;
     }
     if (booking) sendConfirmation(sr, cents).catch((e) => console.error('Booking confirmation email failed:', e));
-    else if (kind !== 'refund') void notify(sr, 'booking-deposit-received', { paymentAmount: money(cents), balance: money(totalCents - (net + cents)) });
+    if (kind !== 'refund') {
+      const payment=sr.payments.at(-1),balanceCents=Math.max(0,totalCents-netPaidCents(sr));
+      const details={
+        receiptId:String(payment._id||payment.id),paymentAmount:money(cents),
+        paymentDate:new Intl.DateTimeFormat('en-CA',{timeZone:'America/Toronto',dateStyle:'long',timeStyle:'short'}).format(new Date(payment.paidAt)),
+        paymentMethod:({etransfer:'E-transfer',cheque:'Cheque',bank_transfer:'Bank transfer',other:'Other'})[method],
+        paymentReference:reference||'Not provided',total:money(totalCents),totalPaid:money(netPaidCents(sr)),balance:money(balanceCents),
+        paymentStatus:balanceCents===0?'Paid in full. No further payment is due.':booking?'Your booking is confirmed. Your remaining balance is shown above.':'Your payment has been recorded. A balance remains due.',
+      };
+      try{await notify(sr,kind==='deposit'?'booking-deposit-receipt':'booking-balance-receipt',details);}
+      catch(error){console.error('Payment receipt email failed:',error.name);}
+    }
     return res.status(201).json({ item: serialize(sr, true) });
   });
 

@@ -30,3 +30,13 @@ test('notifyBooking: customer emails go to the client, admin emails to the admin
   const failed = await notifyBooking(sr, 'booking-cancelled', {}, { notifications, send: async () => { throw new Error('mail down'); } });
   assert.equal(failed.sent, false);
 });
+
+test('deposit and balance receipts render for the customer with current amounts and escaped references',async()=>{
+ for(const kind of ['deposit','balance']){
+  const sent=[],details={paymentAmount:'$30.00',paymentDate:'November 30, 2026, 10:00 a.m.',paymentMethod:'E-transfer',paymentReference:'<TRANSFER-1>',receiptId:'receipt-1',total:'$100.00',totalPaid:kind==='deposit'?'$30.00':'$100.00',balance:kind==='deposit'?'$70.00':'$0.00',paymentStatus:kind==='deposit'?'Your booking is confirmed.':'Paid in full. No further payment is due.'};
+  const result=await notifyBooking(sr,'booking-'+kind+'-receipt',details,{notifications:{get:async id=>rule(id)},send:async message=>{sent.push(message);return {sent:true};}});
+  assert.equal(result.sent,true);assert.equal(sent[0].to[0].email,sr.customerEmail);
+  for(const value of ['receipt-1','E-transfer',details.balance,details.paymentStatus])assert.ok(sent[0].textContent.includes(value),value);
+  assert.ok(!sent[0].textContent.includes('{{'));assert.ok(sent[0].htmlContent.includes('&lt;TRANSFER-1&gt;'));
+ }
+});

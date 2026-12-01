@@ -50,7 +50,7 @@ function registerEventFiles(app, { requireAuth, uploadImpl = uploadAsset, limite
       const result = await uploadImpl(req.file.buffer, { ownerId:String(req.authUser?._id||req.authUser?.id||''), folder: 'khalil/event-references', resource_type: type[0], type: 'authenticated', public_id: `file.${type[1]}` });
       const name = String(req.file.originalname || `file.${type[1]}`).replace(/[\u0000-\u001f]/g, '').slice(0, 160);
       res.json(require('./booking-file-links').authorizeBookingFiles({url:result.secure_url,name,sha256,size:req.file.size}));
-    } catch (error) { console.error('Event file upload failed:', error); res.status(502).json({ message: 'Could not store that file. Try again.' }); }
+    } catch (error) { console.error('Event file upload failed:', error); const status = [409, 413, 507].includes(error.status) ? error.status : 502; res.status(status).json({ message: status === 502 ? 'Could not store that file. Try again.' : error.message }); }
   });
 }
 module.exports = { registerEventFiles, createUploadLimiter, matchesType };

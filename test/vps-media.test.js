@@ -53,3 +53,11 @@ test('total Echo quota protects new payloads, releases reservations and allows e
  full=true;assert.equal((await store.upload(png)).public_id,first.public_id);assert.equal(reservations,1);
  await assert.rejects(store.upload(png,{type:'authenticated'}),error=>error.status===507);assert.equal(Object.keys(store.load().assets).length,1);
 });
+test('protecting a legacy booking file revokes its old public URL and only signed private links deliver it',async t=>{
+ const {store,advance}=await fixture(t);const uploaded=await store.upload(png);await store.protect([uploaded.secure_url],'client-one');
+ assert.deepEqual(store.metadata(uploaded.secure_url).owners,['client-one']);
+ const app=express();store.register(app);const server=await new Promise(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const get=url=>fetch(`http://127.0.0.1:${server.address().port}${new URL(url).pathname}${new URL(url).search}`);
+ assert.equal((await get(uploaded.secure_url)).status,403);
+ const signed=store.rewrite({url:uploaded.secure_url},{authorizePrivate:true}).url;assert.match(signed,/\/private\/.*signature=/);assert.equal((await get(signed)).status,200);advance();assert.equal((await get(signed)).status,403);
+});

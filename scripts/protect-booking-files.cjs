@@ -1,7 +1,7 @@
 // Protect existing customer references without changing their persisted URLs.
 const mongoose=require('mongoose');
 (async()=>{
- await mongoose.connect(process.env.MONGODB_URI||process.env.MONGO_URI);
+ await mongoose.connect(process.env.MONGODB_URI||process.env.MONGO_URI,{dbName:process.env.MONGODB_DB_NAME||'khalil'});
  const {ServiceRequest}=require('../src/models'),{EventDraft}=require('../src/event-drafts');
  const media=require('../src/vps-media');if(!media.enabled())throw Error('This migration requires VPS media storage');
  let references=0,changed=0;

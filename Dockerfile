@@ -26,6 +26,7 @@ COPY scripts/stem-worker.js ./scripts/stem-worker.js
 COPY scripts/ai-administrator-worker.js ./scripts/ai-administrator-worker.js
 COPY scripts/security-backup-export.js ./scripts/security-backup-export.js
 COPY scripts/storage-deployment.cjs ./scripts/storage-deployment.cjs
+COPY scripts/protect-booking-files.cjs ./scripts/protect-booking-files.cjs
 RUN mkdir -p /app/.runtime/stems && chown -R node:node /app/.runtime
 RUN node -e "require('./src/music-ontology/models'); require('./src/music-ontology/validation')"
 ENV NODE_ENV=production YT_DLP_PATH=/opt/yt-dlp/bin/yt-dlp FFMPEG_PATH=/usr/bin/ffmpeg YOUTUBE_PROCESSING_MODE=server MUSIC_ARCHIVE_STORAGE_PROVIDER=cloudinary

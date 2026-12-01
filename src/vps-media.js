@@ -38,7 +38,7 @@ function createStore({directory,origin,secret,quotaBytes=5*1024**3,reserveBytes=
   if(!value.startsWith(origin+PREFIX)&&!value.startsWith('https://res.cloudinary.com/')&&!value.startsWith('https://api.cloudinary.com/'))return null;
   const key=canonical(value);
   if(key&&m.aliases[key])return m.assets[m.aliases[key]];
-  try{const u=new URL(value);if(u.origin!==origin||!u.pathname.startsWith(PREFIX))return null;const match=u.pathname.match(/^\/khalil-media\/(public|private)\/([a-f0-9]{64})\.([a-z0-9]{1,12})$/);const a=match&&m.assets[match[2]];return a&&a.ext===match[3]?a:null;}catch{return null;}
+  try{const u=new URL(value);if(u.origin!==origin||!u.pathname.startsWith(PREFIX))return null;const match=u.pathname.match(/^\/khalil-media\/(public|private)\/([a-f0-9]{64})\.([a-z0-9]{1,12})$/);const a=match&&m.assets[match[2]];return a&&a.ext===match[3]&&((a.delivery==='upload'?'public':'private')===match[1]||a.legacyPublic&&match[1]==='public')?a:null;}catch{return null;}
  }
  function location(m){return `${origin}${PREFIX}${m.delivery==='upload'?'public':'private'}/${suffix(m)}`;}
  const sign=(p,e)=>{if(!secret)throw Error('Media signing key is not configured');return createHmac('sha256',secret).update(`${p}:${e}`).digest('hex');};
@@ -125,7 +125,7 @@ function createStore({directory,origin,secret,quotaBytes=5*1024**3,reserveBytes=
  async function protect(values,owner){
   const task=queue.then(async()=>{
    let changed=0;
-   for(const value of values){const m=metadata(value);if(m&&!m.pinned){if(m.delivery==='upload'){m.delivery='authenticated';changed++;}if(owner&&!m.owners?.includes(String(owner))){m.owners=[...(m.owners||[]),String(owner)];changed++;}}}
+   for(const value of values){const m=metadata(value);if(m&&!m.pinned){if(m.delivery==='upload'){m.delivery='authenticated';m.legacyPublic=true;changed++;}if(owner&&!m.owners?.includes(String(owner))){m.owners=[...(m.owners||[]),String(owner)];changed++;}}}
    if(changed)await persist();
    return changed;
   });queue=task.catch(()=>{});return task;

@@ -174,7 +174,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
       const keys = path.split('.'); let target = next; for (const key of keys.slice(0, -1)) target = target[key] = target[key] && typeof target[key] === 'object' ? target[key] : {};
       target[keys.at(-1)] = path==='equipment' ? equipmentItems.map(item=>({id:item.serviceId,name:item.name,quantity:item.quantity})) : value;
       // Address metadata can only be set together with a searched venue.
-      if (path === 'event.venue.name' && place) { for (const k of ['address', 'city', 'postalCode', 'country', 'source', 'sourceId', 'sourceAttribution']) if (typeof place[k] === 'string') target[k] = (k === 'postalCode' ? place[k].toUpperCase() : place[k]).slice(0, 240); for (const k of ['latitude', 'longitude']) if (Number.isFinite(place[k])) target[k] = place[k]; }
+      if (path === 'event.venue.name' && place) { target.addressDetails=null; for (const k of ['address', 'city', 'postalCode', 'country', 'source', 'sourceId', 'sourceAttribution']) if (typeof place[k] === 'string') target[k] = (k === 'postalCode' ? place[k].toUpperCase() : place[k]).slice(0, 240); for (const k of ['latitude', 'longitude']) if (Number.isFinite(place[k])) target[k] = place[k]; }
     }
     for(const {path,value} of servicePatches){if(path==='services'){next.services=value||[];next.music={...next.music,djRequested:(value||[]).includes('dj'),mcRequested:(value||[]).includes('mc')};}else if(SERVICE_CHOICES.has(path)){const id=SERVICE_CHOICES.get(path);next.music={...next.music,[path.split('.')[1]]:value};next.services=value===true?[...new Set([...(next.services||[]),id])]:(next.services||[]).filter(service=>service!==id);}}
     if(rentalDisabled){next.equipment=[];next.services=(next.services||[]).filter(id=>['dj','mc'].includes(id));}
@@ -182,6 +182,10 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     // Equipment Rental is a real service: it is in the services list exactly while the rental question is answered yes.
     next.services = next.rental?.requested===true ? [...new Set([...(next.services||[]),'rental'])] : (next.services||[]).filter(id=>id!=='rental');
     next.event.venue.country='Canada';
+    if(!require('./booking-file-links').ownsBookingFiles(next,req.authUser))return res.status(403).json({message:'These files do not belong to your account.'});
+    next.event.venue.postalCode=next.event.venue.postalCode?eventOrder.formatPostalCode(next.event.venue.postalCode):null;
+    if(next.additional?.voucherCode)next.additional.voucherCode=next.additional.voucherCode.trim().toUpperCase();
+    if(next.event.venue.postalCode&&!eventOrder.validPostalCode(next.event.venue.postalCode))return res.status(400).json({message:'Enter a valid Canadian postal code (for example M5S 2C6).'});
     const errors = eventOrder.validateEventOrder(next);
     if (errors.length) return res.status(400).json({ message: 'That change leaves the booking incomplete or invalid.', fields: errors });
     const legacy = require('./quote-validation').eventSchema.safeParse(eventOrder.orderToLegacy(next));

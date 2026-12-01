@@ -7,7 +7,7 @@ const TYPES = {
   'application/pdf': ['raw', 'pdf'], 'application/msword': ['raw', 'doc'], 'text/plain': ['raw', 'txt'],
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['raw', 'docx'],
 };
-// Documents up to 10 MB, photos up to 8 MB (checked below once the kind is known), one file per request.
+// Documents up to 10 MB, photos up to 10 MB (checked below once the kind is known), one file per request.
 const PHOTO_MAX_BYTES = 10 * 1024 * 1024;
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
 // Customer references are private; only an authenticated owner/admin response issues a temporary link.
@@ -21,7 +21,7 @@ function matchesType(buffer, mimetype) {
   if (mimetype === 'text/plain') return !buffer.subarray(0, 2048).includes(0);
   return (SIGNATURES[mimetype] || []).some(signature => signature.every((byte, index) => buffer[index] === byte));
 }
-// Uploads are open to visitors without an account (signing in happens when the booking is sent), with a small allowance per visitor and a shared one for all visitors.
+// Guests stage files in browser storage until signup. Authenticated uploads are rate limited per client.
 const WINDOW_MS = 10 * 60 * 1000, LIMITS = { guest: 10, allGuests: 200, client: 40 };
 function createUploadLimiter(now = Date.now) {
   const buckets = new Map();
@@ -33,7 +33,7 @@ function createUploadLimiter(now = Date.now) {
     bucket.count++; buckets.set(key, bucket); return true;
   };
 }
-function registerEventFiles(app, { requireAuth, optionalAuth = requireAuth, uploadImpl = uploadAsset, limiter = createUploadLimiter() }) {
+function registerEventFiles(app, { requireAuth, uploadImpl = uploadAsset, limiter = createUploadLimiter() }) {
   const guestKey = req => `guest:${createHash('sha256').update(`${req.ip || ''}|${String(req.get?.('user-agent') || '').slice(0, 160)}`).digest('hex').slice(0, 24)}`;
   app.post('/api/ai-booking/event-files', requireAuth, (req, res, next) => {
     const guest = !req.authUser, owner = guest ? guestKey(req) : `user:${req.authUser._id || req.authUser.id}`;

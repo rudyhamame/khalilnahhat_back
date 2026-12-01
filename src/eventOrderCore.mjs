@@ -102,6 +102,8 @@ function syncVenueRegions(order) {
   venue.province=started?'Ontario':null;
   return order;
 }
+export const formatPostalCode=value=>typeof value==='string'?value.toUpperCase().replace(/\s/g,'').replace(/^(.{3})(.+)$/,'$1 $2'):value;
+export const validPostalCode=value=>typeof value==='string'&&/^[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z] ?\d[ABCEGHJ-NPRSTV-Z]\d$/i.test(value.trim());
 export function createEventOrder() {
   const order={schemaVersion:contract.version,source:'manual',accountDetailsImported:false};
   for(const field of fields)put(order,field.key,['multi','links','songs','tags','pairs','attachments'].includes(field.type)?[]:null);
@@ -169,7 +171,7 @@ export function normalizeEventOrder(input) {
   if(Array.isArray(input.services))input.services=[...new Set(input.services.map(id=>['dj','mc','rental'].includes(id)?id:'rental'))];
   const order=createEventOrder();
   order.accountDetailsImported=input?.accountDetailsImported===true;
-  for(const field of fields){const value=getPath(input,field.key);if(value!==undefined&&validValue(field,value))put(order,field.key,Array.isArray(value)?[...new Set(value)]:value);}
+  for(const field of fields){let value=getPath(input,field.key);if(field.key==='event.venue.postalCode')value=formatPostalCode(value);if(field.key==='additional.voucherCode'&&typeof value==='string')value=value.trim().toUpperCase();if(value!==undefined&&validValue(field,value))put(order,field.key,Array.isArray(value)?[...new Set(value)]:value);}
   for(const field of planningFields){const value=getPath(input,field.key);if(value!==undefined&&validValue(field,value))put(order,field.key,value);}
   // Special requests is no longer a data atom: what a client already wrote there becomes the Additional notes.
   const oldSpecial=getPath(input,'additional.specialRequests');
@@ -231,6 +233,8 @@ export function isAiEditableField(path){
  return Boolean(field&&path!=='event.venue.country'&&!field.manualOnly&&!isLockedField(path));
 }
 export function updateOrderField(order,path,value,{ai=false}={}) {
+  if(path==='event.venue.postalCode')value=formatPostalCode(value);
+  if(path==='additional.voucherCode'&&typeof value==='string')value=value.trim().toUpperCase();
   if(isLockedField(path)||(ai&&!isAiEditableField(path)))return order;
   const field=(ai?aiFields:fields).find(item=>item.key===path);
   if(!field||!validValue(field,value))return order;
@@ -288,6 +292,7 @@ export function validateEventOrder(input,{submission=false,today=new Date().toLo
   if(!validValue(aiFields.find(field=>field.key==='equipment'),input?.equipment))errors.push('equipment');
   if(submission){
     errors.push(...missingOrderFields(input).map(field=>field.key));
+    if(input?.event?.venue?.postalCode&&!validPostalCode(input.event.venue.postalCode))errors.push('event.venue.postalCode');
     if(input?.event?.date&&input.event.date<today)errors.push('event.date');
     errors.push(...pastEventScheduleFields(input));
     if(input?.event?.startTime&&input.event.startTime===input.event.endTime)errors.push('event.endTime');

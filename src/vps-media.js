@@ -38,7 +38,7 @@ function createStore({directory,origin,secret,quotaBytes=5*1024**3,reserveBytes=
   if(!value.startsWith(origin+PREFIX)&&!value.startsWith('https://res.cloudinary.com/')&&!value.startsWith('https://api.cloudinary.com/'))return null;
   const key=canonical(value);
   if(key&&m.aliases[key])return m.assets[m.aliases[key]];
-  try{const u=new URL(value);if(u.origin!==origin||!u.pathname.startsWith(PREFIX))return null;const match=u.pathname.match(/^\/khalil-media\/(public|private)\/([a-f0-9]{64})\.([a-z0-9]{1,12})$/);const a=match&&m.assets[match[2]];return a&&a.ext===match[3]&&(a.delivery==='upload'?'public':'private')===match[1]?a:null;}catch{return null;}
+  try{const u=new URL(value);if(u.origin!==origin||!u.pathname.startsWith(PREFIX))return null;const match=u.pathname.match(/^\/khalil-media\/(public|private)\/([a-f0-9]{64})\.([a-z0-9]{1,12})$/);const a=match&&m.assets[match[2]];return a&&a.ext===match[3]?a:null;}catch{return null;}
  }
  function location(m){return `${origin}${PREFIX}${m.delivery==='upload'?'public':'private'}/${suffix(m)}`;}
  const sign=(p,e)=>{if(!secret)throw Error('Media signing key is not configured');return createHmac('sha256',secret).update(`${p}:${e}`).digest('hex');};
@@ -83,6 +83,7 @@ function createStore({directory,origin,secret,quotaBytes=5*1024**3,reserveBytes=
     load().assets[id]=m;try{await persist();}catch(e){delete load().assets[id];throw e;}
     }finally{release();}
    }
+   if(options.ownerId&&!m.owners?.includes(String(options.ownerId))){m.owners=[...(m.owners||[]),String(options.ownerId)];await persist();}
    return {secure_url:location(m),url:location(m),public_id:m.publicId,resource_type:m.resourceType,type:m.delivery,bytes:m.bytes,format:m.ext,duration:m.duration};
   });queue=task.catch(()=>{});return task;
  }
@@ -121,10 +122,19 @@ function createStore({directory,origin,secret,quotaBytes=5*1024**3,reserveBytes=
    return {result:'ok'};
   });queue=task.catch(()=>{});return task;
  }
+ async function protect(values,owner){
+  const task=queue.then(async()=>{
+   let changed=0;
+   for(const value of values){const m=metadata(value);if(m&&!m.pinned){if(m.delivery==='upload'){m.delivery='authenticated';changed++;}if(owner&&!m.owners?.includes(String(owner))){m.owners=[...(m.owners||[]),String(owner)];changed++;}}}
+   if(changed)await persist();
+   return changed;
+  });queue=task.catch(()=>{});return task;
+ }
  function register(app){
   load();if(!origin||!secret)throw Error('Media storage configuration is incomplete');
   app.get(`${PREFIX}:policy/:file`,async(req,res,next)=>{
    const value=origin+req.path,m=metadata(value);if(!m)return res.sendStatus(404);
+   if((m.delivery==='upload'?'public':'private')!==req.params.policy)return res.sendStatus(403);
    if(m.delivery!=='upload'){
     const e=Number(req.query.expires),signature=req.query.signature;
     if(!Number.isInteger(e)||e<now()/1000||e>now()/1000+86400||typeof signature!=='string'||!/^[a-f0-9]{64}$/.test(signature)||!timingSafeEqual(Buffer.from(signature),Buffer.from(sign(req.path,e))))return res.sendStatus(403);
@@ -135,7 +145,7 @@ function createStore({directory,origin,secret,quotaBytes=5*1024**3,reserveBytes=
   });
   app.use((req,res,next)=>{const json=res.json.bind(res);res.json=body=>json(rewrite(body,{authorizePrivate:Boolean(req.user?.isAdmin)}));next();});
  }
- return {load,metadata,location,urlFor,resolve,rewrite,upload,remove,register};
+ return {load,metadata,location,urlFor,resolve,rewrite,upload,remove,protect,register};
 }
 let instance;const store=()=>instance||(instance=createStore({reserveStorage:bytes=>require('./storage-quota').reserve(bytes),quotaBytes:Number(process.env.MEDIA_QUOTA_BYTES)||5*1024**3,reserveBytes:Number(process.env.MEDIA_RESERVE_BYTES)||3*1024**3}));
 module.exports={enabled,canonical,createStore,store,resolve:value=>enabled()?store().resolve(value):value,isOwned:value=>enabled()&&Boolean(store().metadata(value)),isAudio:value=>enabled()&&store().metadata(value)?.resourceType==='video'};

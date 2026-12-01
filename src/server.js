@@ -328,7 +328,7 @@ function serializeServiceRequest(serviceRequest, includeQuote = true) {
     confirmationCode: serviceRequest.confirmationCode || serviceRequest.requestNumber || '',
     voucher: serviceRequest.voucher || null,
     event: serviceRequest.event || null,
-    order: serviceRequest.order || null,
+    order: require('./booking-file-links').authorizeBookingFiles(serviceRequest.order || null),
     conversation: serviceRequest.conversation || null,
     id: serviceRequest.externalId || serviceRequest.id,
     customerName: serviceRequest.customerName,

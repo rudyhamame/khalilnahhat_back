@@ -36,6 +36,7 @@ function registerServiceRequestSubmission(app, { requireAuth, ServiceRequest, Eq
     const draftVoucher=parsed.data.order?.additional?.voucherCode?.trim().toUpperCase();
     if(draftVoucher&&parsed.data.voucherCode&&draftVoucher!==parsed.data.voucherCode.trim().toUpperCase())return response.status(400).json({message:'The voucher changed. Review the current draft code before submitting.'});
     if(draftVoucher&&!parsed.data.voucherCode)parsed.data.voucherCode=draftVoucher;
+    if(!require('./booking-file-links').ownsBookingFiles(parsed.data.order,request.authUser))return response.status(403).json({message:'These files do not belong to your account.'});
     const submissionPayload = { items: parsed.data.items, event: parsed.data.event || null, order: parsed.data.order || null, voucherCode: parsed.data.voucherCode || '', ...(parsed.data.draftId?{draftId:parsed.data.draftId}:{}),...(parsed.data.conversationMessageIds?{conversationMessageIds:parsed.data.conversationMessageIds}:{}) };
     const submissionHash = parsed.data.clientSubmissionId ? fingerprintSubmission(submissionPayload) : undefined;
     const findExistingSubmission = async () => ServiceRequest.findOne({ userId: user._id, clientSubmissionId: parsed.data.clientSubmissionId }).select('+submissionHash');

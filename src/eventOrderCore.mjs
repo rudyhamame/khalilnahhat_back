@@ -93,12 +93,19 @@ export function hasEventDraftContent(order) {
     return typeof value==='string'?value.trim().length>0:isAnswered(value)&&value!==false;
   });
 }
+// Region defaults are answers only once the client has entered a venue detail.
+function syncVenueRegions(order) {
+  const venue=order.event?.venue;
+  if(!venue)return order;
+  const started=['name','address','addressDetails','city','postalCode','setting'].some(key=>typeof venue[key]==='string'&&venue[key].trim().length>0);
+  venue.country=started?'Canada':null;
+  venue.province=started?'Ontario':null;
+  return order;
+}
 export function createEventOrder() {
   const order={schemaVersion:contract.version,source:'manual',accountDetailsImported:false};
   for(const field of fields)put(order,field.key,['multi','links','songs','tags','pairs','attachments'].includes(field.type)?[]:null);
   order.event.timezone=contract.timezone;
-  order.event.venue.country='Canada';
-  order.event.venue.province='Ontario';
   order.equipment=[];
   // This belongs to the confirmed-booking workflow, not the quote questionnaire.
   order.planning={phase:'after_confirmation',brideName:null,groomName:null,timeline:null,partyEntrances:null,entranceSongs:null,firstDance:null,parentDances:null,dinnerMusic:null,cakeCutting:null,announcements:null,mustPlay:null,doNotPlay:null,musicUploads:[],specialRequests:null};
@@ -107,7 +114,7 @@ export function createEventOrder() {
 // The most a client may attach to one booking: 10 inspiration photos and 5 event documents.
 const ATTACHMENT_LIMITS={'references.photos':10,'references.files':5};
 export function validValue(field, value) {
-  if(field.key==='event.venue.country')return value==='Canada';
+  if(field.key==='event.venue.country')return value===null||value==='Canada';
   if(field.key==='music.favouriteSongs')return validFavouriteSongs(value);
   if(field.type==='equipment')return Array.isArray(value)&&value.length<=100&&new Set(value.map(item=>item?.id)).size===value.length&&value.every(item=>item&&typeof item.id==='string'&&/^[a-z0-9-]+$/.test(item.id)&&item.id.length<=160&&Number.isSafeInteger(item.quantity)&&item.quantity>0&&item.quantity<=10000);
   // Ordered suggested songs: [{phase,song}], e.g. an intro song, then an outro song.
@@ -179,8 +186,7 @@ export function normalizeEventOrder(input) {
   // Equipment Rental is a real service too: its decision (rental.requested) and the services list agree.
   if(order.rental.requested===true||(order.rental.requested==null&&order.equipment.length>0))order.services=[...new Set([...order.services,'rental'])];
   else order.services=order.services.filter(value=>value!=='rental');
-  order.event.venue.country='Canada';
-  return order;
+  return syncVenueRegions(order);
 }
 // Contract fields marked locked:"account" belong to the signed-in account (name, email, phone, company). A booking shows them but never edits them:
 // no form input, no AI patch, no stored draft can change them. Only applyAccountProfile writes them.
@@ -241,7 +247,7 @@ export function updateOrderField(order,path,value,{ai=false}={}) {
   if(path==='music.mcRequested'&&typeof value==='boolean'){
     next.services=value?[...new Set([...(next.services||[]),'mc'])]:(next.services||[]).filter(id=>id!=='mc');
   }
-  if(ai)next.source='ai';return next;
+  if(ai)next.source='ai';return syncVenueRegions(next);
 }
 // Compare wall-clock values in the contract timezone, independent of the
 // browser/server timezone. Overnight ends are not past starts.

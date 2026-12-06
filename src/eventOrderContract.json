@@ -528,6 +528,16 @@
      "hidden": true,
      "short": "Favourite artists",
      "shortAr": "الفنانون المفضلون"
+    },
+    {
+     "key": "music.additionalServices",
+     "label": "Other Echo services for your event",
+     "ar": "خدمات إيكو إضافية لفعاليتك",
+     "type": "tags",
+     "short": "Other Echo services",
+     "shortAr": "خدمات إيكو إضافية",
+     "manualOnly": true,
+     "hidden": true
     }
    ]
   },

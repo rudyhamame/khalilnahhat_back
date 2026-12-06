@@ -8,7 +8,8 @@ function stepsOf(catalog = []) {
   const dj = services.find((row) => row.id === DJ_ID);
   return {
     dj: Boolean(dj),
-    rental: services.some((row) => row.id !== DJ_ID && row.id !== MC_ID && !row.selectionField),
+    ...(services.some(row=>row.serviceType==='offering'&&![DJ_ID,MC_ID].includes(row.id))?{custom:true}:{}),
+    rental: services.some((row) => row.id !== DJ_ID && row.id !== MC_ID && row.serviceType !== 'offering' && !row.selectionField),
     djName: dj?.name || '', djNameAr: dj?.nameAr || '',
   };
 }

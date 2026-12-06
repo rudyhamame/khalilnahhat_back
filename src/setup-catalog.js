@@ -9,7 +9,9 @@ const Entry=mongoose.models.SetupCatalogEntry||mongoose.model('SetupCatalogEntry
 },{timestamps:true}));
 const slug=z.string().trim().min(1).max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 const image=z.string().trim().max(2048).refine(value=>!value||value.startsWith('/echo/')||/^https:\/\//i.test(value),'Use an HTTPS image URL.');
+const isOffering=row=>row?.kind==='service'&&(CORE_SERVICES.includes(row.id)||row.serviceType==='offering');
 const fields={
+ serviceType:z.enum(['offering','equipment-category']).optional(),
  icon:z.enum(['','microphone','audio','disc','monitor','sparkles','lighting','building','box']).default(''),
  selectionField:z.enum(['','music.mcRequested','music.djRequested']).default(''),
  name:z.string().trim().min(1).max(160),nameAr:z.string().trim().max(160).default(''),
@@ -19,7 +21,7 @@ const fields={
  equipmentIds:z.array(z.string().min(1).max(160)).max(100).default([]),
  isActive:z.boolean().default(true),sortOrder:z.number().int().min(0).max(10000).default(0),
 };
-// Only DJ Khalil Nahhat and the MC host are real services. Every other "service" entry is a Rental Equipment category (managed in Settings).
+// Legacy non-core entries remain equipment categories. New service offerings are explicitly typed and managed in Services.
 const CORE_SERVICES=['dj','mc'];
 const input=z.object({id:slug,kind:z.enum(['event','service']),...fields}).strict();
 // The catalog lives only in the database. The built-in services and event types are copied in once (an entry that already exists,
@@ -54,9 +56,10 @@ function registerSetupCatalog(app,{requireAdmin}){
  const save=async(req,res,creating,allowRental=false)=>{
   const value=input.parse(creating?req.body:{...req.body,id:req.params.id,kind:req.params.kind});
   const key=value.kind+':'+value.id,current=(await list(true)).find(row=>row.kind===value.kind&&row.id===value.id);
-  if(creating&&value.kind==='service'&&!allowRental&&!CORE_SERVICES.includes(value.id))return res.status(400).json({message:'Only DJ Khalil Nahhat and MC host are services. Add a Rental Equipment category in Settings instead.'});
+  if(creating&&value.kind==='service'&&!allowRental&&!CORE_SERVICES.includes(value.id)&&value.serviceType!=='offering')return res.status(400).json({message:'Add service offerings from Services, or equipment categories from Equipment Settings.'});
   if(creating&&current)return res.status(409).json({message:'This item ID already exists.'});
   if(!creating&&!current)return res.status(404).json({message:'Catalog item not found.'});
+  if(value.kind==='service'&&isOffering(value)){value.selectionField=value.id==='dj'?'music.djRequested':value.id==='mc'?'music.mcRequested':'';value.equipmentIds=[];}
   if(value.kind==='service'&&!value.category)value.category=value.id; // equipment now points at the service id; category is only a legacy label
   if(value.equipmentIds.length&&await Equipment.countDocuments({slug:{$in:[...new Set(value.equipmentIds)]}})!==new Set(value.equipmentIds).size)return res.status(400).json({message:'Choose existing equipment items.'});
   const item={...value,equipmentIds:[...new Set(value.equipmentIds)],priceId:value.kind==='service'?'service-'+value.id:''};
@@ -99,7 +102,7 @@ function registerSetupCatalog(app,{requireAdmin}){
  // they are created, renamed and removed here (Settings card) and no longer added as services.
  const categoryInput=z.object({name:z.string().trim().min(1,'Enter a category name.').max(160),nameAr:z.string().trim().max(160).default('')}).strict();
  const categories=async()=>{
-  const rows=(await list(true)).filter(row=>row.kind==='service'&&!CORE_SERVICES.includes(row.id));
+  const rows=(await list(true)).filter(row=>row.kind==='service'&&!isOffering(row));
   const owned=await Equipment.aggregate([{$addFields:{cat:{$ifNull:[{$cond:[{$gt:[{$strLenCP:{$ifNull:['$equipmentCategoryId','']}},0]},'$equipmentCategoryId',null]},'$serviceId']}}},{$match:{cat:{$in:rows.map(row=>row.id)}}},{$group:{_id:'$cat',count:{$sum:1}}}]);
   const counts=new Map(owned.map(row=>[row._id,row.count]));
   return rows.map(row=>({id:row.id,name:row.name,nameAr:row.nameAr||'',equipmentCount:counts.get(row.id)||0}));
@@ -107,6 +110,28 @@ function registerSetupCatalog(app,{requireAdmin}){
  // save() answers on its own response; run it against a probe so these endpoints can answer with the category list instead.
  const probe=()=>{const out={code:200,body:null},res={status(code){out.code=code;return res;},json(body){out.body=body;return res;}};return [res,out];};
  const slugOf=name=>name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80);
+
+ const offeringInput=z.object({name:fields.name,nameAr:fields.nameAr,description:fields.description,descriptionAr:fields.descriptionAr,icon:fields.icon,imageUrl:fields.imageUrl,isActive:fields.isActive,sortOrder:fields.sortOrder}).strict();
+ const offerings=async()=>({items:(await list(true)).filter(isOffering)});
+ app.get('/api/admin/services',requireAdmin,wrap(async(_req,res)=>res.set('Cache-Control','no-store').json(await offerings())));
+ app.post('/api/admin/services',requireAdmin,wrap(async(req,res)=>{
+  const data=offeringInput.parse(req.body),taken=new Set([...(await list(true)).map(row=>row.id),...(await removedServices()).map(row=>row.id)]);
+  let id=slugOf(data.name)||'service',n=2;const base=id;while(taken.has(id)||['dj','mc','rental'].includes(id))id=`${base.slice(0,70)}-${n++}`;
+  const [fake,out]=probe();await save({body:{...data,id,kind:'service',serviceType:'offering'}},fake,true);
+  res.status(out.code).json(out.body);
+ }));
+ app.put('/api/admin/services/:id',requireAdmin,wrap(async(req,res)=>{
+  const data=offeringInput.parse(req.body),current=(await list(true)).find(row=>row.id===req.params.id&&isOffering(row));
+  if(!current)return res.status(404).json({message:'Service not found.'});
+  const keep=Object.fromEntries(Object.keys(fields).filter(key=>key in current).map(key=>[key,current[key]]));
+  const [fake,out]=probe();await save({body:{...keep,...data,serviceType:'offering'},params:{id:current.id,kind:'service'}},fake,false);
+  res.status(out.code).json(out.body);
+ }));
+ app.delete('/api/admin/services/:id',requireAdmin,wrap(async(req,res)=>{
+  const current=(await list(true)).find(row=>row.id===req.params.id&&isOffering(row));
+  if(!current)return res.status(404).json({message:'Service not found.'});
+  return removeService(current.id,res);
+ }));
  app.get('/api/admin/rental-categories',requireAdmin,wrap(async(_req,res)=>res.set('Cache-Control','no-store').json({items:await categories()})));
  app.post('/api/admin/rental-categories',requireAdmin,wrap(async(req,res)=>{
   const data=categoryInput.parse(req.body);
@@ -114,12 +139,12 @@ function registerSetupCatalog(app,{requireAdmin}){
   let id=slugOf(data.name)||'category',n=2;const base=id;while(taken.has(id)||CORE_SERVICES.includes(id))id=`${base.slice(0,70)}-${n++}`;
   const sortOrder=((await list(true)).filter(row=>row.kind==='service').reduce((max,row)=>Math.max(max,row.sortOrder||0),0))+10;
   const [fake,out]=probe();
-  await save({body:{id,kind:'service',name:data.name,nameAr:data.nameAr,icon:'box',sortOrder}},fake,true,true);
+  await save({body:{id,kind:'service',serviceType:'equipment-category',name:data.name,nameAr:data.nameAr,icon:'box',sortOrder}},fake,true,true);
   if(out.code>=400)return res.status(out.code).json(out.body);
   res.status(201).json({items:await categories()});
  }));
  app.put('/api/admin/rental-categories/:id',requireAdmin,wrap(async(req,res)=>{
-  const data=categoryInput.parse(req.body),current=(await list(true)).find(row=>row.kind==='service'&&row.id===req.params.id&&!CORE_SERVICES.includes(row.id));
+  const data=categoryInput.parse(req.body),current=(await list(true)).find(row=>row.kind==='service'&&row.id===req.params.id&&!isOffering(row));
   if(!current)return res.status(404).json({message:'Category not found.'});
   const {priceId:_price,...keep}=current;
   const [fake,out]=probe();
@@ -128,10 +153,10 @@ function registerSetupCatalog(app,{requireAdmin}){
   res.json({items:await categories()});
  }));
  app.delete('/api/admin/rental-categories/:id',requireAdmin,wrap(async(req,res)=>{
-  if(CORE_SERVICES.includes(req.params.id))return res.status(400).json({message:'DJ Khalil Nahhat and MC host are services, not categories.'});
+  if((await list(true)).some(row=>row.id===req.params.id&&isOffering(row)))return res.status(400).json({message:'DJ Khalil Nahhat and MC host are services, not categories.'});
   const used=await Equipment.countDocuments({$or:[{equipmentCategoryId:req.params.id},{serviceId:req.params.id}]});
   if(used)return res.status(409).json({message:`${used} rental equipment item${used>1?'s use':' uses'} this category. Move them to another category first.`});
   return removeService(req.params.id,res);
  }));
 }
-module.exports={registerSetupCatalog,list,fields,removedServices};
+module.exports={registerSetupCatalog,list,fields,removedServices,isOffering};

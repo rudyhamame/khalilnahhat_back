@@ -116,6 +116,7 @@ export function createEventOrder() {
 // The most a client may attach to one booking: 10 inspiration photos and 5 event documents.
 const ATTACHMENT_LIMITS={'references.photos':10,'references.files':5};
 export function validValue(field, value) {
+  if(field.key==='music.additionalServices')return Array.isArray(value)&&value.length<=40&&new Set(value).size===value.length&&value.every(id=>typeof id==='string'&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)&&id.length<=80);
   if(field.key==='event.venue.country')return value===null||value==='Canada';
   if(field.key==='music.favouriteSongs')return validFavouriteSongs(value);
   if(field.type==='equipment')return Array.isArray(value)&&value.length<=100&&new Set(value.map(item=>item?.id)).size===value.length&&value.every(item=>item&&typeof item.id==='string'&&/^[a-z0-9-]+$/.test(item.id)&&item.id.length<=160&&Number.isSafeInteger(item.quantity)&&item.quantity>0&&item.quantity<=10000);

@@ -20,7 +20,7 @@ const serviceRequestCreateSchema = z.object({
   voucherCode: z.string().trim().max(40).optional(),
 });
 
-function registerServiceRequestSubmission(app, { requireAuth, ServiceRequest, Equipment, vouchers, serializeServiceRequest, sendServiceRequestNotification, sendBookingRequested=require('./booking-process-mail').sendBookingRequested, createConfirmationCode=createBookingCode, loadConversation=(owner,id)=>require('./booking-conversations').mongoStore.get(owner,id) }) {
+function registerServiceRequestSubmission(app, { requireAuth, ServiceRequest, Equipment, vouchers, serializeServiceRequest, sendServiceRequestNotification, sendBookingRequested=require('./booking-process-mail').sendBookingRequested, createConfirmationCode=createBookingCode, loadServiceCatalog=()=>require('./setup-catalog').list(), loadConversation=(owner,id)=>require('./booking-conversations').mongoStore.get(owner,id) }) {
   app.post('/api/service-requests', requireAuth, async (request, response) => {
     const parsed = serviceRequestCreateSchema.safeParse(request.body);
 
@@ -52,8 +52,16 @@ function registerServiceRequestSubmission(app, { requireAuth, ServiceRequest, Eq
       const existing = await findExistingSubmission();
       if (existing) return sendReplay(existing);
     }
+    const selectedServices=parsed.data.order?.music?.additionalServices||[];
+    let additionalServicesAvailable=true;
+    if(selectedServices.length||eventOrder.fields.find(field=>field.key==='music.additionalServices')?.required){
+      try{const live=(await loadServiceCatalog()).filter(row=>row.kind==='service'&&row.serviceType==='offering'&&row.isActive!==false&&!['dj','mc'].includes(row.id));
+        additionalServicesAvailable=live.length>0;
+        if(selectedServices.some(id=>!live.some(row=>row.id===id)))return response.status(400).json({message:'A selected Echo service is no longer published. Review your service selections before submitting.'});
+      }catch{return response.status(503).json({message:'Services are temporarily unavailable. Please retry.'});}
+    }
     if (parsed.data.order) {
-      try { Object.assign(parsed.data,eventOrder.prepareSubmittedOrder(parsed.data.order,request.authUser,parsed.data.items,await Equipment.find({isActive:true}))); }
+      try { Object.assign(parsed.data,eventOrder.prepareSubmittedOrder(parsed.data.order,request.authUser,parsed.data.items,await Equipment.find({isActive:true}),{additionalServicesAvailable})); }
       catch(error){return response.status(400).json({message:error.message,fields:error.fields});}
     } else if(parsed.data.event){
       try {parsed.data.items=normalizeQuoteItems(parsed.data.items,await Equipment.find({isActive:true}));}

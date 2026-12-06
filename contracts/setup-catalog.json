@@ -199,5 +199,22 @@
     ],
     "isActive": true,
     "sortOrder": 4
+  },
+  {
+    "id": "rental",
+    "kind": "service",
+    "serviceType": "offering",
+    "selectionField": "rental.requested",
+    "name": "Rental equipment",
+    "nameAr": "تأجير المعدات",
+    "description": "Sound, lighting, screens and special effects for your event. Choose the equipment you are interested in; quantities will be discussed after availability is confirmed.",
+    "descriptionAr": "صوت وإضاءة وشاشات ومؤثرات خاصة لفعاليتك. اختر المعدات التي تهمك؛ نناقش الكميات بعد تأكيد التوفر.",
+    "icon": "box",
+    "imageUrl": "/echo/rental-service-hero.webp",
+    "category": "rental",
+    "equipmentIds": [],
+    "priceId": "service-rental",
+    "isActive": true,
+    "sortOrder": 20
   }
 ]

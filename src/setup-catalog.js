@@ -13,7 +13,7 @@ const isOffering=row=>row?.kind==='service'&&(CORE_SERVICES.includes(row.id)||ro
 const fields={
  serviceType:z.enum(['offering','equipment-category']).optional(),
  icon:z.enum(['','microphone','audio','disc','monitor','sparkles','lighting','building','box']).default(''),
- selectionField:z.enum(['','music.mcRequested','music.djRequested']).default(''),
+ selectionField:z.enum(['','music.mcRequested','music.djRequested','rental.requested']).default(''),
  name:z.string().trim().min(1).max(160),nameAr:z.string().trim().max(160).default(''),
  description:z.string().trim().max(2000).default(''),descriptionAr:z.string().trim().max(2000).default(''),
  imageUrl:image.default(''),galleryImages:z.array(image.min(1)).max(12).default([]),category:z.string().trim().max(80).regex(/^$|^[a-z0-9]+(?:-[a-z0-9]+)*$/).default(''),
@@ -22,23 +22,29 @@ const fields={
  isActive:z.boolean().default(true),sortOrder:z.number().int().min(0).max(10000).default(0),
 };
 // Legacy non-core entries remain equipment categories. New service offerings are explicitly typed and managed in Services.
-const CORE_SERVICES=['dj','mc'];
+const CORE_SERVICES=['dj','mc','rental'];
 const input=z.object({id:slug,kind:z.enum(['event','service']),...fields}).strict();
 // The catalog lives only in the database. The built-in services and event types are copied in once (an entry that already exists,
 // edited or deleted, is never touched), then every read comes from the database, so nothing the admin deletes can come back.
 let migrated=null;
 function migrateDefaults(){
  if(!migrated)migrated=(async()=>{
-  if(await Entry.exists({key:'_meta:defaults-v1'}))return;
+  if(!await Entry.exists({key:'_meta:defaults-v1'})){
   await Entry.bulkWrite(defaults.map(row=>({updateOne:{filter:{key:row.kind+':'+row.id},update:{$setOnInsert:{key:row.kind+':'+row.id,value:row}},upsert:true}})));
   await Entry.updateOne({key:'_meta:defaults-v1'},{$setOnInsert:{key:'_meta:defaults-v1',value:{migrated:true}}},{upsert:true});
+  }
+  // Add the rental service to already-initialized catalogues without changing existing edits or deletion markers.
+  const rental=defaults.find(row=>row.kind==='service'&&row.id==='rental');
+  await Entry.updateOne({key:'service:rental'},{$setOnInsert:{key:'service:rental',value:rental}},{upsert:true});
  })().catch(error=>{migrated=null;throw error;});
  return migrated;
 }
 async function list(admin=false){
  await migrateDefaults();
  const rows=await Entry.find({key:{$not:/^_meta:/}}).lean();
- return rows.map(row=>row.value).filter(row=>row&&!row.deleted&&(admin||row.isActive)).sort((a,b)=>a.sortOrder-b.sortOrder||a.name.localeCompare(b.name));
+ const values=rows.map(row=>row.value),rental=values.find(row=>row?.kind==='service'&&row.id==='rental');
+ const rentalPublished=!rental||(!rental.deleted&&rental.isActive!==false);
+ return values.filter(row=>row&&!row.deleted&&(admin||row.isActive)&&(admin||rentalPublished||row.kind!=='service'||isOffering(row))).sort((a,b)=>a.sortOrder-b.sortOrder||a.name.localeCompare(b.name));
 }
 // Services that were deleted keep only an id marker (plus the place they had); built-in ones can be restored from the contract defaults.
 async function removedServices() {
@@ -59,7 +65,7 @@ function registerSetupCatalog(app,{requireAdmin}){
   if(creating&&value.kind==='service'&&!allowRental&&!CORE_SERVICES.includes(value.id)&&value.serviceType!=='offering')return res.status(400).json({message:'Add service offerings from Services, or equipment categories from Equipment Settings.'});
   if(creating&&current)return res.status(409).json({message:'This item ID already exists.'});
   if(!creating&&!current)return res.status(404).json({message:'Catalog item not found.'});
-  if(value.kind==='service'&&isOffering(value)){value.selectionField=value.id==='dj'?'music.djRequested':value.id==='mc'?'music.mcRequested':'';value.equipmentIds=[];}
+  if(value.kind==='service'&&isOffering(value)){value.selectionField=value.id==='dj'?'music.djRequested':value.id==='mc'?'music.mcRequested':value.id==='rental'?'rental.requested':'';value.equipmentIds=[];}
   if(value.kind==='service'&&!value.category)value.category=value.id; // equipment now points at the service id; category is only a legacy label
   if(value.equipmentIds.length&&await Equipment.countDocuments({slug:{$in:[...new Set(value.equipmentIds)]}})!==new Set(value.equipmentIds).size)return res.status(400).json({message:'Choose existing equipment items.'});
   const item={...value,equipmentIds:[...new Set(value.equipmentIds)],priceId:value.kind==='service'?'service-'+value.id:''};
@@ -153,7 +159,7 @@ function registerSetupCatalog(app,{requireAdmin}){
   res.json({items:await categories()});
  }));
  app.delete('/api/admin/rental-categories/:id',requireAdmin,wrap(async(req,res)=>{
-  if((await list(true)).some(row=>row.id===req.params.id&&isOffering(row)))return res.status(400).json({message:'DJ Khalil Nahhat and MC host are services, not categories.'});
+  if((await list(true)).some(row=>row.id===req.params.id&&isOffering(row)))return res.status(400).json({message:'This is a service, not an equipment category.'});
   const used=await Equipment.countDocuments({$or:[{equipmentCategoryId:req.params.id},{serviceId:req.params.id}]});
   if(used)return res.status(409).json({message:`${used} rental equipment item${used>1?'s use':' uses'} this category. Move them to another category first.`});
   return removeService(req.params.id,res);

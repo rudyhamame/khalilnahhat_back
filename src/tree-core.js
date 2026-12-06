@@ -5,11 +5,11 @@ const DJ_ID = 'dj', MC_ID = 'mc';
 // Which parts of the booking exist, from the service ids in the catalogue.
 function stepsOf(catalog = []) {
   const services = catalog.filter((row) => row?.kind === 'service' && row.isActive !== false);
-  const dj = services.find((row) => row.id === DJ_ID);
+  const dj = services.find((row) => row.id === DJ_ID),rental=catalog.find(row=>row?.kind==='service'&&row.id==='rental');
   return {
     dj: Boolean(dj),
-    ...(services.some(row=>row.serviceType==='offering'&&![DJ_ID,MC_ID].includes(row.id))?{custom:true}:{}),
-    rental: services.some((row) => row.id !== DJ_ID && row.id !== MC_ID && row.serviceType !== 'offering' && !row.selectionField),
+    ...(services.some(row=>row.serviceType==='offering'&&![DJ_ID,MC_ID,'rental'].includes(row.id))?{custom:true}:{}),
+    rental: rental ? rental.isActive!==false&&!rental.deleted : services.some((row) => row.id !== DJ_ID && row.id !== MC_ID && row.serviceType !== 'offering' && !row.selectionField),
     djName: dj?.name || '', djNameAr: dj?.nameAr || '',
   };
 }

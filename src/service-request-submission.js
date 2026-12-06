@@ -55,7 +55,7 @@ function registerServiceRequestSubmission(app, { requireAuth, ServiceRequest, Eq
     const selectedServices=parsed.data.order?.music?.additionalServices||[];
     let additionalServicesAvailable=true;
     if(selectedServices.length||eventOrder.fields.find(field=>field.key==='music.additionalServices')?.required){
-      try{const live=(await loadServiceCatalog()).filter(row=>row.kind==='service'&&row.serviceType==='offering'&&row.isActive!==false&&!['dj','mc'].includes(row.id));
+      try{const live=(await loadServiceCatalog()).filter(row=>row.kind==='service'&&row.serviceType==='offering'&&row.isActive!==false&&!['dj','mc','rental'].includes(row.id));
         additionalServicesAvailable=live.length>0;
         if(selectedServices.some(id=>!live.some(row=>row.id===id)))return response.status(400).json({message:'A selected Echo service is no longer published. Review your service selections before submitting.'});
       }catch{return response.status(503).json({message:'Services are temporarily unavailable. Please retry.'});}

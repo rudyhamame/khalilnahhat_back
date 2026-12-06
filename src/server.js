@@ -1506,6 +1506,7 @@ require('./speech-relay').registerSpeechRelay(app, { requireAdmin, requireAuth }
 require('./speech-relay').registerWorkerLoad(app, { requireAdmin });
 require('./music-archive').registerMusicArchive(app, { requireAdmin });
 require('./setup-catalog').registerSetupCatalog(app, { requireAdmin });
+require('./deployment-info').registerDeploymentInfo(app, { requireAdmin });
 require('./tree-of-truth').registerTree(app, { requireAdmin });
 require('./eden-eidos').registerEidos(app, { requireAdmin });
 const projectChatRealtime=require('./echo-project-chat').registerEchoProjectChat(app, { requireAdmin,authenticate:authFromRequest,allowedOrigins:[...configuredCorsOrigins,getFrontendUrl()] });

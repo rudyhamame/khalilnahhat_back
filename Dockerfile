@@ -26,6 +26,7 @@ COPY scripts/stem-worker.js ./scripts/stem-worker.js
 COPY scripts/ai-administrator-worker.js ./scripts/ai-administrator-worker.js
 COPY scripts/security-backup-export.js ./scripts/security-backup-export.js
 COPY scripts/storage-deployment.cjs ./scripts/storage-deployment.cjs
+COPY scripts/record-deployment.cjs ./scripts/record-deployment.cjs
 COPY scripts/protect-booking-files.cjs ./scripts/protect-booking-files.cjs
 RUN mkdir -p /app/.runtime/stems && chown -R node:node /app/.runtime
 RUN node -e "require('./src/music-ontology/models'); require('./src/music-ontology/validation')"

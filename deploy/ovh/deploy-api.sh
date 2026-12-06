@@ -30,7 +30,7 @@ fi
 BACKUP=$ROOT/ci/api-compose.before-${SHA:0:12}.json
 sudo cp -p "$COMPOSE" "$BACKUP"
 up() {
-  sudo docker compose -p khalil-api -f "$COMPOSE" up -d --no-deps rh-khalil-api
+  sudo docker compose -p khalil-api -f "$COMPOSE" up -d --no-deps rh-khalil-api || return 1
   for i in $(seq 1 40); do
     [ "$(docker inspect -f '{{.State.Health.Status}}' "$CONTAINER" 2>/dev/null || echo none)" = healthy ] && return 0
     sleep 3
@@ -38,10 +38,10 @@ up() {
   return 1
 }
 sudo sed -i "s#$OLD#$TAG#" "$COMPOSE"
-if up; then
+if up && docker exec "$CONTAINER" node scripts/record-deployment.cjs "$SHA"; then
   echo "deployed $TAG (was $OLD)"
 else
-  echo "new image is not healthy, rolling back to $OLD"
+  echo "deployment verification failed, rolling back to $OLD"
   docker logs --tail 20 "$CONTAINER" 2>&1 | cut -c1-200 || true
   sudo cp -p "$BACKUP" "$COMPOSE"; up || true
   exit 1

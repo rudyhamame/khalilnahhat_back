@@ -654,6 +654,7 @@ async function requireAdmin(request, response, next) {
   }
 
   request.user = accountSessions.sessionActor(user, request.headers.authorization.slice(7));
+  request.authUser = user;
   return next();
 }
 

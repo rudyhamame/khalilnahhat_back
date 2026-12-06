@@ -218,7 +218,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     // One history entry per Save modification: the order before it and, once its edits are in, the order after it. Undo reverts just that entry's changes.
     let history = [...(sr.modificationHistory || [])];
     if (parsed.data.patches || parsed.data.countsAsModification !== false) {
-      history = history.slice(-19).concat({ at: new Date(), before: structuredClone(sr.order.toObject ? sr.order.toObject() : sr.order), event: structuredClone(sr.event?.toObject ? sr.event.toObject() : sr.event), after: null });
+      history = history.slice(-19).concat({ at: new Date(), actorRole: admin ? 'admin' : 'client', actorId: String(req.authUser?._id || ''), before: structuredClone(sr.order.toObject ? sr.order.toObject() : sr.order), event: structuredClone(sr.event?.toObject ? sr.event.toObject() : sr.event), after: null });
       sr.modificationCount = (sr.modificationCount || 0) + 1;
     }
     if (history.length) history[history.length - 1] = { ...history.at(-1), after: structuredClone(next) };

@@ -362,7 +362,7 @@ function serializeServiceRequest(serviceRequest, includeQuote = true) {
     availabilityConfirmedAt: serviceRequest.availabilityAcceptedAt || null, // raw: still shown after a modification made it stale
     availabilityHistory: (serviceRequest.availabilityHistory || []).map((entry) => ({ status: entry.status, informedAt: entry.informedAt, reason: entry.reason || '' })), // every earlier date confirmation stays in the booking status
     modifiedAt: serviceRequest.modifiedAt,
-    modifications: (serviceRequest.modificationHistory || []).map((entry) => ({ at: entry.at, undone: Boolean(entry.undoneAt), undoneAt: entry.undoneAt || null, canUndo: entry.source!=='personal-info' && !entry.undoneAt && Boolean(entry.before || entry.order), changes: require('./order-diff').orderChanges(entry.before, entry.after) })), // one per saved modification, oldest first; an undone one stays, struck through
+    modifications: (serviceRequest.modificationHistory || []).map((entry) => ({ at: entry.at, actorRole: ['admin','client'].includes(entry.actorRole) ? entry.actorRole : entry.source==='personal-info' ? 'client' : null, undone: Boolean(entry.undoneAt), undoneAt: entry.undoneAt || null, canUndo: entry.source!=='personal-info' && !entry.undoneAt && Boolean(entry.before || entry.order), changes: require('./order-diff').orderChanges(entry.before, entry.after) })), // one per saved modification, oldest first; an undone one stays, struck through
     acceptedAt: serviceRequest.acceptedAt,
     depositSentAt: serviceRequest.depositSentAt || null,
     changeRequestedAt: serviceRequest.changeRequestedAt, cancelledAt: serviceRequest.cancelledAt, declinedBy: serviceRequest.declinedBy,

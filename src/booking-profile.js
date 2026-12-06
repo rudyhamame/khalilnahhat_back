@@ -21,7 +21,7 @@ async function syncBookingProfile(user,{Booking=require('./models').ServiceReque
   const freshQuote=rule.repriceable&&!rule.isBooked&&!booking.depositSentAt&&!(booking.payments||[]).some(payment=>!payment.voided);
   if(freshQuote)require('./fresh-booking-quote').archiveQuote(booking);
   const event=copy(booking.event||{});
-  booking.modificationHistory=[...(booking.modificationHistory||[])].slice(-19).concat({at,source:'personal-info',before,event,after:copy(after)});
+  booking.modificationHistory=[...(booking.modificationHistory||[])].slice(-19).concat({at,source:'personal-info',actorRole:'client',actorId:String(user._id),before,event,after:copy(after)});
   booking.modificationCount=(booking.modificationCount||0)+1;
   booking.modifiedAt=at;booking.quoteRevision=(booking.quoteRevision||0)+1;
   // A modification undoes the steps after it, like any other edit of a booking the team already acted on: the date confirmation and the quote are withdrawn

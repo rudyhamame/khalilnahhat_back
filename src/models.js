@@ -275,6 +275,7 @@ const serviceRequestSchema = new mongoose.Schema(
     modificationCount: {type:Number, default:0},
     // The order and event as they were before each counted modification, newest last (powers "Undo modification"); never sent to clients.
     modificationHistory: {type:[mongoose.Schema.Types.Mixed], default:[]},
+    adminUndoHistory: {type:[mongoose.Schema.Types.Mixed], default:[]},
     negotiationRevision: {type:Number, default:0},
     negotiation: {type:mongoose.Schema.Types.Mixed,default:null},
     negotiationHistory: {type:[mongoose.Schema.Types.Mixed],default:[]},

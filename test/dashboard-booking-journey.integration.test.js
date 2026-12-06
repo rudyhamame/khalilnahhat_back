@@ -193,6 +193,22 @@ test('isolated real database: client and admin complete the dashboard booking jo
  assert.equal(results.find(result=>result.status!==201).status,409,JSON.stringify(results.map(result=>({status:result.status,message:result.body.message}))));
  current=await snapshot('final balance paid','paid_in_full');assert.equal(current.depositPaidCents,11300);
  await call(endpoint+'/payments',{method:'POST',token:admin,body:{kind:'balance',amount:1,method:'etransfer'},status:400});
+ // Administrative rollback keeps ledger receipts and the old milestones.
+ await call(endpoint+'/admin-undo-step',{method:'POST',token:client,body:{stage:'booked',quoteRevision:current.quoteRevision},status:401});
+ await call(endpoint+'/admin-undo-step',{method:'POST',token:admin,body:{stage:'booked',quoteRevision:current.quoteRevision-1},status:409});
+ let corrected=(await call(endpoint+'/admin-undo-step',{method:'POST',token:admin,body:{stage:'paid_in_full',quoteRevision:current.quoteRevision,acknowledgePayments:true,stepKey:'paid_in_full',stepAt:current.payments.at(-1).paidAt}})).item;
+ assert.equal(corrected.bookingStatus,'booked');assert.ok(corrected.payments.at(-1).voided);
+ corrected=(await call(endpoint+'/admin-undo-step',{method:'POST',token:admin,body:{stage:'booked',quoteRevision:corrected.quoteRevision,stepKey:'booked',stepAt:current.confirmedAt}})).item;
+ assert.equal(corrected.bookingStatus,'deposit_paid');
+ assert.equal(await require('../src/payments').EventBooking.countDocuments({requestId:id}),0,'undo confirmation releases the reservation');
+ await call(endpoint+'/admin-undo-step',{method:'POST',token:admin,body:{stage:'available',quoteRevision:corrected.quoteRevision},status:409});
+ corrected=(await call(endpoint+'/admin-undo-step',{method:'POST',token:admin,body:{stage:'available',quoteRevision:corrected.quoteRevision,acknowledgePayments:true,stepKey:'available',stepAt:current.availabilityAcceptedAt}})).item;
+ assert.equal(corrected.bookingStatus,'requested');assert.equal(corrected.payments.length,current.payments.length);assert.ok(corrected.payments.every(payment=>payment.voided));assert.equal(corrected.adminUndoHistory.length,3);
+ const adminModification=corrected.modifications.findIndex(entry=>entry.adminCanUndo);
+ assert.ok(adminModification>=0);
+ corrected=(await call(endpoint+'/admin-undo-modification',{method:'POST',token:admin,body:{index:adminModification,quoteRevision:corrected.quoteRevision}})).item;
+ assert.equal(corrected.bookingStatus,'requested');assert.equal(corrected.modifications[adminModification].undone,true);
+ t.diagnostic('PASS: admin-only stage and modification undo, stale revision protection, receipt retention and reservation release');
  assert.equal(blocked.length,0,'no provider, email, or production network requests');
  if(process.env.ECHO_BOOKING_QA_SNAPSHOTS)await fs.writeFile(process.env.ECHO_BOOKING_QA_SNAPSHOTS,JSON.stringify({database,stages:snapshots,externalRequests:blocked},null,2));
  t.diagnostic(`PASS: ${snapshots.length} milestones, actual HTTP authentication, isolated MongoDB persistence, no external traffic`);

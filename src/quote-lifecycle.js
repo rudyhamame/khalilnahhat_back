@@ -53,7 +53,7 @@ async function deleteBooking(sr, { EventBooking, Meeting, remove, StoredFile, re
   return { deleted: Boolean(removed), cloudinaryCleanupPending: Boolean(removed?.cloudinaryCleanupPending)||fileCleanupPending };
 }
 
-function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Model = ServiceRequest, sendDecision = sendBookingDecision, sendRequested = sendBookingRequested, notify = notifyBooking, deleteRequest, loadEquipment = () => require('./equipment').Equipment.find({isActive:true}).lean() }) {
+function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Model = ServiceRequest, sendDecision = sendBookingDecision, sendRequested = sendBookingRequested, notify = notifyBooking, deleteRequest, releaseBooking = id => require('./payments').EventBooking.deleteOne({requestId:id}), loadEquipment = () => require('./equipment').Equipment.find({isActive:true}).lean() }) {
   const find = (id) => Model.findOne({ externalId: id });
   const notFound = (res) => res.status(404).json({ message: 'Service request not found.' });
   const own = (req, sr) => sr && String(sr.userId) === String(req.authUser._id);
@@ -116,6 +116,20 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     try{await sr.save();}catch(error){if(error.name==='VersionError')return res.status(409).json({message:'The booking changed. Reload before continuing.'});throw error;}
     const mail=await sendDecision(sr,'meeting_completed').catch(()=>({sent:false}));
     return res.json({item:serialize(sr,true),notificationSent:!!mail.sent});
+  });
+
+  app.post('/api/service-requests/:id/admin-undo-step', requireAdmin, async (req,res) => {
+    const {STAGES,undoBookingStage}=require('./booking-admin-undo');
+    const parsed=z.object({stage:z.enum(STAGES),quoteRevision:z.number().int().nonnegative(),acknowledgePayments:z.boolean().optional(),stepKey:z.string().max(100).optional(),stepAt:z.coerce.date().optional()}).safeParse(req.body);
+    if(!parsed.success)return res.status(400).json({message:'Choose a step and provide the current booking revision.'});
+    const sr=await find(req.params.id);if(!sr)return notFound(res);
+    if(parsed.data.quoteRevision!==(sr.quoteRevision||0))return res.status(409).json({message:'The booking changed. Reload before undoing a step.'});
+    let result;
+    try{result=undoBookingStage(sr,parsed.data.stage,parsed.data);}catch(error){if(error.status)return res.status(error.status).json({message:error.message});throw error;}
+    sr.adminUndoHistory=[...(sr.adminUndoHistory||[]),{...result.audit,stepKey:parsed.data.stepKey,stepAt:parsed.data.stepAt}];
+    try{await sr.save();}catch(error){if(error.name==='VersionError')return res.status(409).json({message:'The booking changed. Reload before continuing.'});throw error;}
+    if(result.releaseReservation)await releaseBooking(sr.externalId);
+    return res.json({item:serialize(sr,true)});
   });
 
   // Admin steps a booking back one stage: quote ready -> availability confirmed ("available"), or availability -> requested.
@@ -267,17 +281,18 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     else if (path && JSON.stringify(x) !== JSON.stringify(y)) out.push(path);
   }; walk(before, after, ''); return out; };
   const valueAt = (source, path) => path.split('.').reduce((node, key) => (node && typeof node === 'object' ? node[key] : undefined), source);
-  app.post('/api/service-requests/:id/undo-modification', requireAuth, async (req, res) => {
+  const undoModification = admin => async (req, res) => {
     const sr = await find(req.params.id);
-    if (!own(req, sr)) return notFound(res);
+    if (!sr||!admin&&!own(req, sr)) return notFound(res);
+    if(admin&&req.body?.quoteRevision!==(sr.quoteRevision||0))return res.status(409).json({message:'The booking changed. Reload before undoing a modification.'});
     const history = [...(sr.modificationHistory || [])];
     const before = (entry) => entry.before || entry.order; // entries saved by the first version kept only "order"
     let index = Number.isInteger(req.body?.index) ? req.body.index : -1;
     if (index < 0) history.forEach((entry, i) => { if (!entry.undoneAt && entry.source!=='personal-info' && before(entry)) index = i; });
     const entry = history[index];
-    if (!entry || entry.undoneAt || !before(entry) || sr.status === STATUS.CANCELLED) return res.status(409).json({ message: 'There is no modification to undo.' });
-    if(entry.source==='personal-info')return res.status(409).json({message:'Personal info can only be changed from the Personal info tab.'});
-    if (sr.depositSentAt || (sr.payments || []).some(p => !p.voided)) return res.status(409).json({ message: 'This booking has a deposit report or payment. Contact us to change it.' });
+    if (!entry || entry.undoneAt || !before(entry) || !admin&&sr.status === STATUS.CANCELLED) return res.status(409).json({ message: 'There is no modification to undo.' });
+    if(!admin&&entry.source==='personal-info')return res.status(409).json({message:'Personal info can only be changed from the Personal info tab.'});
+    if (!admin&&(sr.depositSentAt || (sr.payments || []).some(p => !p.voided))) return res.status(409).json({ message: 'This booking has a deposit report or payment. Contact us to change it.' });
     const after = entry.after || (history[index + 1] && before(history[index + 1])) || (sr.order.toObject ? sr.order.toObject() : sr.order);
     const next = structuredClone(sr.order.toObject ? sr.order.toObject() : sr.order);
     for (const path of changedPaths(before(entry), after)) { // put back only what this modification changed
@@ -288,7 +303,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     const legacy = require('./quote-validation').eventSchema.safeParse(eventOrder.orderToLegacy(next));
     if (!legacy.success) return res.status(409).json({ message: 'Event details failed validation.' });
     if (JSON.stringify(next.equipment) !== JSON.stringify(sr.order.equipment)) {
-      if (journey.rule(sr.status).isBooked || sr.status === STATUS.ACCEPTED) return res.status(409).json({message:'Contact us to change equipment after accepting the quote.'});
+      if (!admin&&(journey.rule(sr.status).isBooked || sr.status === STATUS.ACCEPTED)) return res.status(409).json({message:'Contact us to change equipment after accepting the quote.'});
       let items;
       try {
         const catalog=await loadEquipment();
@@ -301,12 +316,17 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
       sr.availabilityAcceptedAt=null;sr.availabilityUnavailableAt=null;sr.availabilityReason='';sr.availabilityWindow='';
       sr.quoteRevision=(sr.quoteRevision||0)+1;
     }
-    history[index] = { at: entry.at, undoneAt: new Date() };
+    let adminUndo;
+    if(admin){try{adminUndo=require('./booking-admin-undo').undoBookingStage(sr,'available',{resetBooking:true,acknowledgePayments:req.body?.acknowledgePayments===true});}catch(error){return res.status(error.status||409).json({message:error.message});}sr.adminUndoHistory=[...(sr.adminUndoHistory||[]),{...adminUndo.audit,stepKey:`modified-${index}`,stepAt:entry.at}];}
+    history[index] = { ...(entry.toObject?entry.toObject():entry), undoneAt: new Date(), undoneByRole:admin?'admin':'client' };
     sr.order = next; sr.event = legacy.data; sr.modificationHistory = history; sr.modificationCount = Math.max(0, (sr.modificationCount || 1) - 1);
     sr.modifiedAt = history.some((item) => !item.undoneAt) ? new Date() : null; // everything undone: the booking is no longer "modified"
     try { await sr.save(); } catch (error) { if (error.name === 'VersionError') return res.status(409).json({ message: 'The booking changed. Reload before continuing.' }); throw error; }
-    return res.json({ item: serialize(sr, false) });
-  });
+    if(adminUndo?.releaseReservation)await releaseBooking(sr.externalId);
+    return res.json({ item: serialize(sr, admin) });
+  };
+  app.post('/api/service-requests/:id/undo-modification',requireAuth,undoModification(false));
+  app.post('/api/service-requests/:id/admin-undo-modification',requireAdmin,undoModification(true));
 
   app.post('/api/service-requests/:id/reschedule-request',requireAuth,async(req,res)=>{
     const date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value=>!Number.isNaN(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value);

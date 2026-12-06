@@ -29,6 +29,7 @@ const mediaSchema = new mongoose.Schema(
     durationSec: { type: Number, default: 0 },
     downloadable: { type: Boolean, default: false }, // UI hint only: the stored file URL is public
     isPublished: { type: Boolean, default: true },
+    reelOrder: { type: Number, default: null },
     reel: { type: Boolean, default: false }, // a gallery video also published to the Reels player
     reelCrop: { type: mongoose.Schema.Types.Mixed, default: null }, // 9:16 crop: {mode, zoom, x, y, track?}
     sortOrder: { type: Number, default: 0 },

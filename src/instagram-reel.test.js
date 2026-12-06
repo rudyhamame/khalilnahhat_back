@@ -19,3 +19,9 @@ test('admin adds a link without uploading; only published Reels appear as Instag
  let feed=await run('/api/reels');assert.equal(feed.code,200);assert.equal(feed.body.items[0].source,'instagram');assert.equal(feed.body.items[0].instagramUrl,rows[0].mediaUrl);assert.equal(feed.body.items[0].videoUrl,undefined);
  rows[0].isPublished=false;feed=await run('/api/reels');assert.deepEqual(feed.body.items,[]);
 });
+test('public Reel feed follows saved order ahead of publication timestamps',async t=>{
+ const routes={},rows=[{_id:'a'.repeat(24),title:'First',kind:'video',reel:true,isPublished:true,reelOrder:0,mediaUrl:'https://www.instagram.com/reel/First/',updatedAt:new Date('2026-01-01')},{_id:'b'.repeat(24),title:'Second',kind:'video',reel:true,isPublished:true,reelOrder:1,mediaUrl:'https://www.instagram.com/reel/Second/',updatedAt:new Date('2026-12-01')}];
+ t.mock.method(MediaItem,'find',()=>({select:()=>({sort:()=>({limit:()=>({lean:async()=>rows})})})}));
+ registerEchoReels({post(){},get:(path,handler)=>routes[path]=handler},{requireAdmin(){},Recording:{find:()=>({select:()=>({sort:()=>({limit:()=>({lean:async()=>[]})})})})}});
+ let feed;await routes['/api/reels']({}, {set(){return this;},json(value){feed=value;}});assert.deepEqual(feed.items.map(row=>row.title),['First','Second']);
+});

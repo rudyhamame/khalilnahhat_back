@@ -107,19 +107,22 @@
   {
     "id": "dj",
     "kind": "service",
-    "name": "DJ Services",
-    "nameAr": "خدمات الدي جي",
+    "name": "DJ Khalil Nahhat",
+    "nameAr": "دي جي خليل نحات",
     "bookingType": "other",
-    "description": "Live DJ sets, custom wedding entrance mixes, MC announcements.",
-    "descriptionAr": "عروض حيّة، ميكسات دخول مخصصة للأعراس، وتقديم الفقرات.",
-    "imageUrl": "",
+    "description": "A music set built around your event and played live by DJ Khalil Nahhat: he reads the room, follows your crowd's energy and moves from dinner background to the dance floor at the right moment. Tell us if you want this service. If you say yes, you can share your languages, genres, favourite songs and the key moments. If not, skip it and go straight to the other services.",
+    "descriptionAr": "مجموعة موسيقية مصمّمة على قياس مناسبتك ويعزفها دي جي خليل نحات مباشرة: يقرأ أجواء القاعة ويتابع حماس الحضور وينتقل من موسيقى العشاء إلى حلبة الرقص في اللحظة المناسبة. أخبرنا إن كنت تريد هذه الخدمة. إن وافقت يمكنك مشاركة لغاتك وأنواعك وأغانيك المفضلة واللحظات المهمة. وإلا تجاوزها إلى بقية الخدمات.",
+    "imageUrl": "/echo/dj-service-hero.webp",
     "category": "dj",
     "priceId": "service-dj",
     "equipmentIds": [
       "dj-service"
     ],
     "isActive": true,
-    "sortOrder": 0
+    "sortOrder": 0,
+    "serviceType": "offering",
+    "selectionField": "music.djRequested",
+    "icon": "disc"
   },
   {
     "id": "sound",
@@ -216,5 +219,22 @@
     "priceId": "service-rental",
     "isActive": true,
     "sortOrder": 20
+  },
+  {
+    "id": "mc",
+    "kind": "service",
+    "name": "MC Hosting",
+    "nameAr": "تقديم الحفل",
+    "category": "mc",
+    "equipmentIds": [],
+    "priceId": "service-mc",
+    "isActive": true,
+    "sortOrder": 10,
+    "serviceType": "offering",
+    "selectionField": "music.mcRequested",
+    "description": "A host who welcomes your guests, announces the key moments (entrances, speeches, the first dance, the cake) and keeps the night flowing between the music. Please note the MC is a third-party host, not DJ Khalil. Tell us if you want one, then choose the languages and dialects your host should speak.",
+    "descriptionAr": "مقدّم يرحّب بضيوفك ويعلن اللحظات المهمة (الدخول، الكلمات، الرقصة الأولى، الكيكة) ويحافظ على إيقاع السهرة بين الأغاني. يرجى العلم أن المقدّم طرف ثالث وليس دي جي خليل. أخبرنا إن كنت تريد مقدّماً، ثم اختر اللغات واللهجات التي سيتحدث بها.",
+    "imageUrl": "/echo/mc-service-hero.webp",
+    "icon": "microphone"
   }
 ]

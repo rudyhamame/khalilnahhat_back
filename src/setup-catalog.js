@@ -36,6 +36,7 @@ function migrateDefaults(){
   // Add the rental service to already-initialized catalogues without changing existing edits or deletion markers.
   const rental=defaults.find(row=>row.kind==='service'&&row.id==='rental');
   await Entry.updateOne({key:'service:rental'},{$setOnInsert:{key:'service:rental',value:rental}},{upsert:true});
+  await require('./service-content-backfill').backfillBookingServiceContent(Entry);
  })().catch(error=>{migrated=null;throw error;});
  return migrated;
 }

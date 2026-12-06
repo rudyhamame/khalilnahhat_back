@@ -75,12 +75,12 @@ function createService({ArchiveModel=MusicRecording,models=M,deliveryUrl=value=>
   if(seed)return;
   await DjWorkType.bulkWrite(defaultWorkTypes.map(({id,...row},sortOrder)=>({updateOne:{filter:{externalId:id},update:{$setOnInsert:{...row,sortOrder,externalId:id,normalizedName:norm(row.name),revision:1}},upsert:true}})),{ordered:false});
  }
- async function listWorkTypes(){
+ async function listWorkTypes(admin=true){
   await ensureWorkTypes();
-  return (await DjWorkType.find().sort({sortOrder:1,name:1}).lean()).map(row=>({id:row.externalId,name:row.name,nameArabic:row.nameArabic||'',details:row.details||'',detailsArabic:row.detailsArabic||'',languageIds:row.languageIds||[],artworkUrl:row.artworkUrl||'',revision:row.revision||1}));
+  return (await DjWorkType.find(admin?{}:{isPublished:{$ne:false}}).sort({sortOrder:1,name:1}).lean()).map(row=>({id:row.externalId,isPublished:row.isPublished!==false,name:row.name,nameArabic:row.nameArabic||'',details:row.details||'',detailsArabic:row.detailsArabic||'',languageIds:row.languageIds||[],artworkUrl:row.artworkUrl||'',revision:row.revision||1}));
  }
  async function saveWorkType(input,id=null){
-  const schema=z.object({languageIds:z.array(z.string().trim().min(1).max(160)).max(100).refine(values=>new Set(values).size===values.length,'Choose distinct languages.').optional(),artworkUrl:z.string().trim().max(2048).optional(),name:z.string().trim().min(1).max(120),nameArabic:z.string().trim().max(120).default(''),details:z.string().trim().max(2000).default(''),detailsArabic:z.string().trim().max(2000).default(''),revision:z.number().int().positive().optional()}).strict();
+  const schema=z.object({isPublished:z.boolean().optional(),languageIds:z.array(z.string().trim().min(1).max(160)).max(100).refine(values=>new Set(values).size===values.length,'Choose distinct languages.').optional(),artworkUrl:z.string().trim().max(2048).optional(),name:z.string().trim().min(1).max(120),nameArabic:z.string().trim().max(120).default(''),details:z.string().trim().max(2000).default(''),detailsArabic:z.string().trim().max(2000).default(''),revision:z.number().int().positive().optional()}).strict();
   const value=schema.parse(input), code=(id||value.name).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,120);
   if(!code)fail('Enter a work type name.');
   if(code==='ORIGINAL')fail('Original is reserved for work without a DJ treatment.');
@@ -92,10 +92,16 @@ function createService({ArchiveModel=MusicRecording,models=M,deliveryUrl=value=>
   const conflict=await DjWorkType.findOne({normalizedName:norm(value.name),externalId:{$ne:code}}).lean();
   if(conflict)fail('A DJ work type with this name already exists.',409);
   const sortOrder=old?.sortOrder??((await DjWorkType.findOne().sort({sortOrder:-1}).select('sortOrder').lean())?.sortOrder??-1)+1;
-  const data={languageIds:value.languageIds??old?.languageIds??[],artworkUrl:value.artworkUrl??old?.artworkUrl??'',name:value.name,nameArabic:value.nameArabic,normalizedName:norm(value.name),details:value.details,detailsArabic:value.detailsArabic,sortOrder,revision:(old?.revision||0)+1};
+  const data={isPublished:value.isPublished??old?.isPublished??true,languageIds:value.languageIds??old?.languageIds??[],artworkUrl:value.artworkUrl??old?.artworkUrl??'',name:value.name,nameArabic:value.nameArabic,normalizedName:norm(value.name),details:value.details,detailsArabic:value.detailsArabic,sortOrder,revision:(old?.revision||0)+1};
   if(old){old.set(data);await old.save();return {id:old.externalId,...data};}
-  try{const row=await DjWorkType.create({externalId:code,...data});return {id:row.externalId,name:row.name,nameArabic:row.nameArabic,details:row.details,detailsArabic:row.detailsArabic,languageIds:row.languageIds||[],artworkUrl:row.artworkUrl||'',revision:row.revision};}
+  try{const row=await DjWorkType.create({externalId:code,...data});return {id:row.externalId,isPublished:row.isPublished!==false,name:row.name,nameArabic:row.nameArabic,details:row.details,detailsArabic:row.detailsArabic,languageIds:row.languageIds||[],artworkUrl:row.artworkUrl||'',revision:row.revision};}
   catch(error){if(error.code===11000)fail('A DJ work type with this name already exists.',409);throw error;}
+ }
+ async function publishWorkType(id,input){
+  const value=z.object({isPublished:z.boolean(),revision:z.number().int().positive()}).strict().parse(input);
+  const row=await DjWorkType.findOneAndUpdate({externalId:id,revision:value.revision},{$set:{isPublished:value.isPublished},$inc:{revision:1}},{new:true}).lean();
+  if(!row){if(!await DjWorkType.exists({externalId:id}))fail('DJ work type not found.',404);fail('This DJ work type changed. Reload before editing.',409);}
+  return {id:row.externalId,name:row.name,nameArabic:row.nameArabic||'',details:row.details||'',detailsArabic:row.detailsArabic||'',languageIds:row.languageIds||[],artworkUrl:row.artworkUrl||'',isPublished:row.isPublished!==false,revision:row.revision};
  }
  async function deleteWorkType(id){
   const type=await DjWorkType.findOne({externalId:id});if(!type)fail('DJ work type not found.',404);
@@ -246,7 +252,8 @@ function createService({ArchiveModel=MusicRecording,models=M,deliveryUrl=value=>
   });
  }
  async function list(admin=false,filters={}){
-  const rows=await ArchiveModel.find(admin?{}:{status:'PUBLISHED',audioUrl:{$ne:''}}).sort({createdAt:-1});
+  let rows=await ArchiveModel.find(admin?{}:{status:'PUBLISHED',audioUrl:{$ne:''}}).sort({createdAt:-1});
+  if(!admin){const publishedTypes=new Set((await listWorkTypes(false)).map(row=>row.id));rows=rows.filter(row=>publishedTypes.has(row.workType));}
   return (await hydrate(rows,{admin})).filter(r=>matches(r,filters));
  }
  async function preflightRecording(input){
@@ -271,6 +278,6 @@ function createService({ArchiveModel=MusicRecording,models=M,deliveryUrl=value=>
   if(removed)removed.cloudinaryCleanupPending=(await deletion.finish(keys)).pending;return removed;
  }
 
- return {transaction,saveVocabulary,saveWork,saveWorkType,deleteWorkType,listWorkTypes,saveRecording,hydrate,list,workMap,models,contract,deleteLegacy,preflightRecording};
+ return {transaction,saveVocabulary,saveWork,saveWorkType,publishWorkType,deleteWorkType,listWorkTypes,saveRecording,hydrate,list,workMap,models,contract,deleteLegacy,preflightRecording};
 }
 module.exports={createService,assertAcyclic,matches,norm,fail};

@@ -124,6 +124,9 @@ test('isolated real database: client and admin complete the dashboard booking jo
  await require('../src/meetings').Meeting.updateOne({_id:times.items[0].id},{$set:{start:new Date(Date.now()-3600000),clientJoinedAt:new Date(Date.now()-3600000)}});
  await call(endpoint+'/meeting-completed',{method:'POST',token:admin,body:{quoteRevision:current.quoteRevision}});
  current=await snapshot('admin confirmed meeting completed','meeting_completed');assert.equal(current.journey.clientNext,'wait_for_quote');
+ assert.equal(await require('../src/meetings').Meeting.countDocuments({bookingRequestId:id,status:'ended'}),1,'completed appointment is retained as ended');
+ assert.ok((await call('/meetings/admin',{token:admin})).items.some(item=>item.bookingRequestId===id&&item.status==='ended'));
+ assert.ok(current.meetingCompletionHistory.length,'booking keeps meeting completion history');
  await call(endpoint+'/quote',{method:'PATCH',token:client,body:quote(),status:401});
  await call(endpoint+'/quote',{method:'PATCH',token:admin,body:quote()});
  current=await snapshot('quote published','quote_ready');assert.equal(current.total,113);

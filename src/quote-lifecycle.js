@@ -53,7 +53,7 @@ async function deleteBooking(sr, { EventBooking, Meeting, remove, StoredFile, re
   return { deleted: Boolean(removed), cloudinaryCleanupPending: Boolean(removed?.cloudinaryCleanupPending)||fileCleanupPending };
 }
 
-function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Model = ServiceRequest, sendDecision = sendBookingDecision, sendRequested = sendBookingRequested, notify = notifyBooking, deleteRequest, releaseBooking = id => require('./payments').EventBooking.deleteOne({requestId:id}), loadEquipment = () => require('./equipment').Equipment.find({isActive:true}).lean() }) {
+function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Model = ServiceRequest, sendDecision = sendBookingDecision, sendRequested = sendBookingRequested, notify = notifyBooking, deleteRequest, endCompletedAppointment = booking => require('./booking-meeting').endCompletedAppointment(booking), releaseBooking = id => require('./payments').EventBooking.deleteOne({requestId:id}), loadEquipment = () => require('./equipment').Equipment.find({isActive:true}).lean() }) {
   const find = (id) => Model.findOne({ externalId: id });
   const notFound = (res) => res.status(404).json({ message: 'Service request not found.' });
   const own = (req, sr) => sr && String(sr.userId) === String(req.authUser._id);
@@ -109,11 +109,12 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     const facts=journey.rule(sr.status);
     if(!facts.repriceable||facts.showsPrices||(sr.payments||[]).some(payment=>!payment.voided))return res.status(409).json({message:'Meeting completion can only be confirmed before the quote is sent.'});
     try{require('./booking-availability').requireAvailability(sr);}catch(error){return res.status(error.status).json({message:error.message,code:error.code});}
-    if(require('./booking-meeting').meetingCompleted(sr))return res.status(409).json({message:'The meeting is already confirmed as completed.'});
+    if(require('./booking-meeting').meetingCompleted(sr)){await endCompletedAppointment(sr);return res.status(409).json({message:'The meeting is already confirmed as completed.'});}
     sr.meetingCompletedAt=new Date();sr.meetingCompletedBy=String(req.authUser?._id||'');
     sr.meetingCompletionHistory=[...(sr.meetingCompletionHistory||[]),{completedAt:sr.meetingCompletedAt,confirmedBy:sr.meetingCompletedBy}];
     sr.quoteRevision=(sr.quoteRevision||0)+1;
     try{await sr.save();}catch(error){if(error.name==='VersionError')return res.status(409).json({message:'The booking changed. Reload before continuing.'});throw error;}
+    await endCompletedAppointment(sr);
     const mail=await sendDecision(sr,'meeting_completed').catch(()=>({sent:false}));
     return res.json({item:serialize(sr,true),notificationSent:!!mail.sent});
   });

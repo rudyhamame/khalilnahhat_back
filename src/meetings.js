@@ -20,7 +20,8 @@ const meetingSchema = new mongoose.Schema(
     mode: { type: String, enum: ['online', 'in-person', ...CALL_MODES], default: 'online' },
     link: { type: String, default: '' },
     location: { type: String, default: '' },
-    status: { type: String, enum: ['open', 'booked'], default: 'open' },
+    status: { type: String, enum: ['open', 'booked', 'ended'], default: 'open' },
+    endedAt: {type:Date,default:null},
     bookedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     bookedByName: { type: String, default: '' },
     bookedByEmail: { type: String, default: '' },
@@ -43,7 +44,7 @@ const when = (d) => new Intl.DateTimeFormat('en-CA', { dateStyle: 'full', timeSt
 const adminEmail = () => notificationAddress();
 
 const publicSlot = (m) => ({ id: m.id, start: m.start, durationMin: m.durationMin, mode: m.mode });
-const bookedView = (m) => ({ ...publicSlot(m), bookingRequestId:m.bookingRequestId, meetingPurpose:m.meetingPurpose||'planning', callMethod:m.callMethod, contactPhone:m.contactPhone, link: m.link, location: m.location, topic: m.topic, bookedByName: m.bookedByName, bookedByEmail: m.bookedByEmail,clientJoinedAt:m.clientJoinedAt||null });
+const bookedView = (m) => ({ ...publicSlot(m), status:m.status,endedAt:m.endedAt||null, bookingRequestId:m.bookingRequestId, meetingPurpose:m.meetingPurpose||'planning', callMethod:m.callMethod, contactPhone:m.contactPhone, link: m.link, location: m.location, topic: m.topic, bookedByName: m.bookedByName, bookedByEmail: m.bookedByEmail,clientJoinedAt:m.clientJoinedAt||null });
 
 function mail(m, subject, intro) {
   const event = subject.toLowerCase().replaceAll(' ', '-');

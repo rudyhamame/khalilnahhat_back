@@ -27,7 +27,7 @@ function messageFor(sr) {
   if (sr.status === STATUS.CANCELLED) return sr.declinedBy === 'admin' ? ['Request declined', 'Your booking request could not be accepted.'] : null;
   if(sr.status===STATUS.PENDING){
     const availability=availabilityFor(sr);
-    if(availability.status==='available')return ['Booking date available', 'Your booking is waiting for quote. We will notify you when it is ready.'];
+    if(availability.status==='available')return require('./booking-meeting').meetingCompleted(sr)?['Meeting completed','Your meeting is completed. Please wait for your quote.']:['Booking date available','Schedule a meeting with Echo to discuss your booking before we prepare your quote.'];
     if(availability.status==='unavailable')return ['Booking date unavailable', 'Open your booking for the reason. You may book an optional meeting or suggest another date and time.'];
   }
   return MESSAGES[sr.status] || null;
@@ -54,7 +54,7 @@ async function notifyUser(userId, { title, body, requestId }, { fetchImpl = fetc
 // One hook on the schema covers every place a status can change (quote sent, confirmed, declined, expired by the sweep).
 // Attach it BEFORE mongoose.model() compiles the schema; models.js does this.
 function watchSchema(schema, send = notifyUser) {
-  schema.pre('save', function () { this.$locals.pushStatus = !this.isNew && this.isModified('status'); this.$locals.pushQuote = !this.isNew && this.isModified('quoteRevision'); this.$locals.pushAvailability = !this.isNew && ['availabilityAcceptedAt','availabilityUnavailableAt','availabilityReason','availabilityWindow'].some(key=>this.isModified(key)); });
+  schema.pre('save', function () { this.$locals.pushStatus = !this.isNew && this.isModified('status'); this.$locals.pushQuote = !this.isNew && this.isModified('quoteRevision'); this.$locals.pushAvailability = !this.isNew && ['availabilityAcceptedAt','availabilityUnavailableAt','availabilityReason','availabilityWindow','meetingCompletedAt'].some(key=>this.isModified(key)); });
   schema.post('save', function (doc) {
     const m = (doc.$locals.pushStatus || doc.$locals.pushQuote || doc.$locals.pushAvailability) ? messageFor(doc) : null;
     if (m) send(doc.userId, { title: m[0], body: m[1], requestId: doc.externalId || doc.id }).catch((e) => console.error('Client push failed:', e.message));

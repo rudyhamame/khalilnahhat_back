@@ -342,6 +342,8 @@ function serializeServiceRequest(serviceRequest, includeQuote = true) {
     negotiation: serviceRequest.negotiation || null,
     negotiationHistory: serviceRequest.negotiationHistory || [],
     availability: require('./booking-availability').availabilityFor(serviceRequest),
+    meetingCompletedAt: serviceRequest.meetingCompletedAt || null,
+    meetingCompletionHistory: (serviceRequest.meetingCompletionHistory || []).map(entry=>({completedAt:entry.completedAt})),
     availabilityAcceptedAt: require('./booking-availability').availabilityFor(serviceRequest).status==='available'?serviceRequest.availabilityAcceptedAt:null,
     declinedBy: serviceRequest.declinedBy || '',
     bookingStatus: journey.bookingStatusOf(serviceRequest),
@@ -972,6 +974,7 @@ app.patch('/api/service-requests/:id/quote', requireAdmin, async (request, respo
   }
 
   try{require('./booking-availability').requireAvailability(serviceRequest);}catch(error){return response.status(error.status).json({message:error.message,code:error.code});}
+  if(!journey.rule(serviceRequest.status).showsPrices&&!require('./booking-meeting').meetingCompleted(serviceRequest))return response.status(409).json({code:'MEETING_REQUIRED',message:'Confirm that the booking meeting is completed before sending the quote.'});
 
   if(parsed.data.quoteRevision!==undefined && parsed.data.quoteRevision!==(serviceRequest.quoteRevision||0))return response.status(409).json({message:'The quote changed. Reload before publishing.'});
   if(serviceRequest.negotiation && !serviceRequest.negotiation.resolvedAt && parsed.data.negotiationRevision!==(serviceRequest.negotiationRevision||0))return response.status(409).json({message:'The client offer changed. Reload and review it before publishing.'});

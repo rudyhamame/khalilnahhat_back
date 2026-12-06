@@ -99,6 +99,25 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     return res.json({item:serialize(sr,true), notificationSent:!!mail.sent});
   });
 
+  // Human confirmation also covers meetings held by phone or outside the online room.
+  app.post('/api/service-requests/:id/meeting-completed', requireAdmin, async (req, res) => {
+    const parsed=z.object({quoteRevision:z.number().int().nonnegative()}).safeParse(req.body);
+    if(!parsed.success)return res.status(400).json({message:'Provide the current booking revision.'});
+    const sr=await find(req.params.id);
+    if(!sr)return notFound(res);
+    if(parsed.data.quoteRevision!==(sr.quoteRevision||0))return res.status(409).json({message:'The booking changed. Reload before confirming the meeting.'});
+    const facts=journey.rule(sr.status);
+    if(!facts.repriceable||facts.showsPrices||(sr.payments||[]).some(payment=>!payment.voided))return res.status(409).json({message:'Meeting completion can only be confirmed before the quote is sent.'});
+    try{require('./booking-availability').requireAvailability(sr);}catch(error){return res.status(error.status).json({message:error.message,code:error.code});}
+    if(require('./booking-meeting').meetingCompleted(sr))return res.status(409).json({message:'The meeting is already confirmed as completed.'});
+    sr.meetingCompletedAt=new Date();sr.meetingCompletedBy=String(req.authUser?._id||'');
+    sr.meetingCompletionHistory=[...(sr.meetingCompletionHistory||[]),{completedAt:sr.meetingCompletedAt,confirmedBy:sr.meetingCompletedBy}];
+    sr.quoteRevision=(sr.quoteRevision||0)+1;
+    try{await sr.save();}catch(error){if(error.name==='VersionError')return res.status(409).json({message:'The booking changed. Reload before continuing.'});throw error;}
+    const mail=await sendDecision(sr,'meeting_completed').catch(()=>({sent:false}));
+    return res.json({item:serialize(sr,true),notificationSent:!!mail.sent});
+  });
+
   // Admin steps a booking back one stage: quote ready -> availability confirmed ("available"), or availability -> requested.
   // Refused once a payment is recorded (same rule as admin-review), so a booked/paid request is never rolled back.
   app.post('/api/service-requests/:id/step-back', requireAdmin, async (req, res) => {

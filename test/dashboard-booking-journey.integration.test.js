@@ -109,11 +109,21 @@ test('isolated real database: client and admin complete the dashboard booking jo
  await call(room+'/signal',{method:'POST',token:client,body:{type:'offer',data:{type:'offer',sdp:'QA'}},status:403});
  t.diagnostic('PASS: Meet Echo two-way chat, message ownership and client call restrictions');
  await call(endpoint+'/planning',{method:'PUT',token:client,body:{timeline:'Too early'},status:409});
- const quote=()=>({items:[{serviceId:'svc-dj',unitPrice:100}],taxPercent:13,depositAmount:30,validDays:7,paymentOptions:['etransfer'],etransferEmail:'payments@booking-qa.invalid',quoteRevision:current.quoteRevision});
+ const quote=()=>({items:[{serviceId:'svc-dj',unitPrice:100}],taxPercent:13,depositAmount:30,validDays:7,discountType:'amount',discountValue:0,paymentInstructions:'Send the deposit using the booking reference.',paymentOptions:['etransfer'],etransferEmail:'payments@booking-qa.invalid',quoteRevision:current.quoteRevision});
  await call(endpoint+'/quote',{method:'PATCH',token:admin,body:quote(),status:409});
  await call(endpoint+'/admin-review',{method:'POST',token:client,body:{decision:'accept'},status:401});
  await call(endpoint+'/admin-review',{method:'POST',token:admin,body:{decision:'accept',quoteRevision:current.quoteRevision}});
  current=await snapshot('availability confirmed','available');
+ assert.equal(current.journey.clientNext,'schedule_booking_meeting');
+ await call(endpoint+'/quote',{method:'PATCH',token:admin,body:quote(),status:409});
+ const times=await call('/meetings/slots',{method:'POST',token:admin,body:{starts:[new Date(Date.now()+3600000).toISOString()],mode:'online'},status:201});
+ await call(`/meetings/${times.items[0].id}/book`,{method:'POST',token:client,body:{bookingRequestId:id,purpose:'planning'},status:201});
+ current=await snapshot('client scheduled meeting with Echo','available');
+ await call(endpoint+'/meeting-completed',{method:'POST',token:client,body:{quoteRevision:current.quoteRevision},status:401});
+ // Simulate the appointment having taken place; only admin confirmation advances the booking.
+ await require('../src/meetings').Meeting.updateOne({_id:times.items[0].id},{$set:{start:new Date(Date.now()-3600000),clientJoinedAt:new Date(Date.now()-3600000)}});
+ await call(endpoint+'/meeting-completed',{method:'POST',token:admin,body:{quoteRevision:current.quoteRevision}});
+ current=await snapshot('admin confirmed meeting completed','meeting_completed');assert.equal(current.journey.clientNext,'wait_for_quote');
  await call(endpoint+'/quote',{method:'PATCH',token:client,body:quote(),status:401});
  await call(endpoint+'/quote',{method:'PATCH',token:admin,body:quote()});
  current=await snapshot('quote published','quote_ready');assert.equal(current.total,113);
@@ -135,6 +145,9 @@ test('isolated real database: client and admin complete the dashboard booking jo
  await call(endpoint+'/quote',{method:'PATCH',token:admin,body:quote(),status:409});
  await call(endpoint+'/admin-review',{method:'POST',token:admin,body:{decision:'accept',quoteRevision:current.quoteRevision}});
  current=await snapshot('availability reconfirmed','available');
+ await call(endpoint+'/quote',{method:'PATCH',token:admin,body:quote(),status:409});
+ await call(endpoint+'/meeting-completed',{method:'POST',token:admin,body:{quoteRevision:current.quoteRevision}});
+ current=await snapshot('admin confirmed follow-up meeting completed','meeting_completed');
  await call(endpoint+'/quote',{method:'PATCH',token:admin,body:quote()});current=await snapshot('fresh quote published','quote_ready');
  await call(endpoint+'/accept',{method:'POST',token:client,body:{quoteRevision:current.quoteRevision}});
  current=await snapshot('client accepted quote','quote_accepted');assert.ok(current.acceptedAt);

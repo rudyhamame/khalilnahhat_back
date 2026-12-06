@@ -11,7 +11,7 @@ function summarize(item) {
     requestNumber: item.requestNumber || null,
     status: item.status,
     journey: {
-      label: journey.label, clientStatus:journey.clientStatus, canDiscussAvailability:journey.canDiscussAvailability, step: journey.step, clientNext: journey.clientNext, adminNext: journey.adminNext,
+      label: journey.label, clientStatus:journey.clientStatus, canDiscussAvailability:journey.canDiscussAvailability, meetingCompleted:journey.meetingCompleted, canPublishQuote:journey.canPublishQuote, step: journey.step, clientNext: journey.clientNext, adminNext: journey.adminNext,
       canReportDeposit:journey.canReportDeposit,depositLocked:journey.depositLocked,clientCancellable:journey.clientCancellable,quoteExpired:journey.quoteExpired,awaitingClient: journey.awaitingClient, canRecordDeposit: journey.canRecordDeposit, isBooked: journey.isBooked, expires: journey.expires,
     },
     availability: item.availability ? {status:item.availability.status,reason:item.availability.reason||''} : null,

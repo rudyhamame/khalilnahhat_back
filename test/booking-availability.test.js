@@ -44,15 +44,16 @@ test('the actual quote publishing route rejects a direct API bypass before chang
  vm.runInNewContext(source.slice(start,end),{app:{patch:(_path,_auth,fn)=>{handler=fn;}},requireAdmin:()=>{},serviceRequestQuoteSchema:{safeParse:()=>({success:true,data:{items:[]}})},ServiceRequest:{findOne:async()=>sr},journey:require('../src/booking-journey'),require:createRequire(file)});
  const response={statusCode:200,status(n){this.statusCode=n;return this;},json(body){this.body=body;return this;}};await handler({params:{id:'r1'},body:{}},response);
  assert.equal(response.statusCode,409);assert.equal(response.body.code,'AVAILABILITY_REQUIRED');assert.equal(sr.items[0].unitPrice,100);assert.equal(saves,0);
+ sr.availabilityAcceptedAt=new Date();await handler({params:{id:'r1'},body:{}},response);
+ assert.equal(response.statusCode,409);assert.equal(response.body.code,'MEETING_REQUIRED');assert.equal(saves,0);
 });
-test('the five client stages (with deposit paid) collapse acceptance into quote-ready and branch on availability',()=>{
- const journey=require('../src/booking-journey'),{STATUS}=journey;
+test('client stages include a meeting between availability and quote; payment stages remain distinct',()=>{
+ const journey=require('../src/booking-journey'),{STATUS}=journey,contract=require('../contracts/booking-journey.json');
  const sr={status:STATUS.PENDING,event:{eventDate:'2099-06-20',startTime:'18:00',endTime:'23:00'}};
- let client=journey.describeRequest(sr);assert.equal(client.label,'Booking submitted');assert.deepEqual(client.path.map(step=>step.status),['requested','available','quote_ready','deposit_paid','booked']);
- sr.availabilityAcceptedAt=new Date();sr.availabilityWindow=windowKey(sr);assert.equal(journey.describeRequest(sr).clientStatus,'available');assert.equal(journey.describeRequest(sr).step,1);
- sr.availabilityAcceptedAt=null;sr.availabilityUnavailableAt=new Date();sr.availabilityReason='Already booked';client=journey.describeRequest(sr);assert.equal(client.clientStatus,'unavailable');assert.equal(client.path[1].status,'unavailable');assert.equal(client.canDiscussAvailability,true);
- for(const status of [STATUS.QUOTED,STATUS.ACCEPTED,STATUS.CHANGES_REQUESTED]){sr.status=status;client=journey.describeRequest(sr);assert.equal(client.clientStatus,'quote_ready');assert.equal(client.step,2);assert.equal(client.isBooked,false);}
- sr.status=STATUS.CONFIRMED;client=journey.describeRequest(sr);assert.equal(client.label,'Booked');assert.equal(client.step,4);assert.equal(client.isBooked,true);
- sr.status=STATUS.ACCEPTED;sr.payments=[{amountCents:5000,voided:false}];client=journey.describeRequest(sr);assert.equal(client.clientStatus,'deposit_paid');assert.equal(journey.bookingStatusOf(sr),'deposit_paid');
- sr.payments=[{amountCents:5000,voided:true}];assert.equal(journey.bookingStatusOf(sr),'quote_ready');sr.status=STATUS.CANCELLED;assert.equal(journey.bookingStatusOf(sr),'cancelled');
+ let client=journey.describeRequest(sr);assert.equal(client.clientStatus,'requested');assert.deepEqual(client.path.map(step=>step.status),contract.clientPath);
+ sr.availabilityAcceptedAt=new Date(Date.now()-1000);sr.availabilityWindow=windowKey(sr);client=journey.describeRequest(sr);assert.equal(client.clientStatus,'available');assert.equal(client.clientNext,'schedule_booking_meeting');assert.equal(client.canPublishQuote,false);
+ sr.meetingCompletedAt=new Date();client=journey.describeRequest(sr);assert.equal(client.clientStatus,'meeting_completed');assert.equal(client.clientNext,'wait_for_quote');assert.equal(client.canPublishQuote,true);
+ for(const [status,stage] of [[STATUS.QUOTED,'quote_ready'],[STATUS.ACCEPTED,'quote_accepted'],[STATUS.CHANGES_REQUESTED,'quote_ready'],[STATUS.CONFIRMED,'booked']]){sr.status=status;client=journey.describeRequest(sr);assert.equal(client.clientStatus,stage);assert.equal(client.step,contract.clientStages[stage].step);}
+ sr.status=STATUS.ACCEPTED;sr.payments=[{amountCents:5000,voided:false}];assert.equal(journey.bookingStatusOf(sr),'deposit_paid');
+ sr.payments=[{amountCents:5000,voided:true}];assert.equal(journey.bookingStatusOf(sr),'quote_accepted');sr.status=STATUS.CANCELLED;assert.equal(journey.bookingStatusOf(sr),'cancelled');
 });

@@ -31,10 +31,10 @@
         "needsAdmin",
         "repriceable"
       ],
-      "clientNext": "wait_for_quote",
-      "adminNext": "publish_quote",
-      "meaning": "Client request received; no quote has been sent and the date is not reserved.",
-      "whoActsNext": "Administrator reviews and prepares a quote."
+      "clientNext": "wait_for_availability",
+      "adminNext": "check_availability",
+      "meaning": "Client request received. Confirm availability, invite the client to meet Echo, then confirm the meeting is completed before sending the first quote.",
+      "whoActsNext": "Administrator checks availability; client schedules a meeting; administrator confirms meeting completion and prepares the quote."
     },
     "quoted": {
       "label": "Waiting for client's decision",
@@ -133,6 +133,7 @@
   "clientPath": [
     "requested",
     "available",
+    "meeting_completed",
     "quote_ready",
     "quote_accepted",
     "deposit_sent",
@@ -163,7 +164,8 @@
       "adminLabel": "Booking date availability confirmed",
       "adminLabelAr": "تم تأكيد توفر تاريخ الحجز",
       "step": 1,
-      "clientNext": "wait_for_quote"
+      "clientNext": "schedule_booking_meeting",
+      "adminNext": "confirm_booking_meeting"
     },
     "unavailable": {
       "label": "Booking date unavailable",
@@ -178,20 +180,20 @@
       "labelAr": "عرض سعر الحجز جاهز",
       "adminLabel": "Booking quote sent",
       "adminLabelAr": "تم إرسال عرض سعر الحجز",
-      "step": 2
+      "step": 3
     },
     "deposit_paid": {
       "label": "Deposit paid",
       "labelAr": "تم دفع العربون",
       "adminLabel": "Deposit received",
       "adminLabelAr": "تم استلام العربون",
-      "step": 5,
+      "step": 6,
       "clientNext": "wait_for_confirmation"
     },
     "booked": {
       "label": "Your booking is confirmed",
       "labelAr": "تم تأكيد حجزك",
-      "step": 6,
+      "step": 7,
       "clientNext": "plan_the_event",
       "adminLabel": "Booking confirmed",
       "adminLabelAr": "تم تأكيد الحجز"
@@ -201,7 +203,7 @@
       "labelAr": "تم دفع قيمة حجزك بالكامل",
       "adminLabel": "Full payment received",
       "adminLabelAr": "تم استلام المبلغ بالكامل",
-      "step": 7,
+      "step": 8,
       "clientNext": "plan_the_event"
     },
     "quote_accepted": {
@@ -209,7 +211,7 @@
       "labelAr": "قبلتَ عرض سعر الحجز",
       "adminLabel": "Client accepted the booking quote",
       "adminLabelAr": "قبل العميل عرض سعر الحجز",
-      "step": 3,
+      "step": 4,
       "clientNext": "pay_deposit"
     },
     "best_offer_requested": {
@@ -217,7 +219,7 @@
       "labelAr": "تم إرسال العرض",
       "adminLabel": "Client sent an offer",
       "adminLabelAr": "أرسل العميل عرضاً",
-      "step": 2
+      "step": 3
     },
     "cancelled_by_client": {
       "label": "You withdrew this booking",
@@ -231,8 +233,17 @@
       "labelAr": "أرسلتَ العربون",
       "adminLabel": "Client reported the deposit sent",
       "adminLabelAr": "أبلغ العميل عن إرسال العربون",
-      "step": 4,
+      "step": 5,
       "clientNext": "wait_for_deposit_recording"
+    },
+    "meeting_completed": {
+      "label": "Meeting completed — waiting for quote",
+      "labelAr": "اكتمل الاجتماع — بانتظار عرض السعر",
+      "adminLabel": "Meeting completed — prepare quote",
+      "adminLabelAr": "اكتمل الاجتماع — إعداد عرض السعر",
+      "clientNext": "wait_for_quote",
+      "step": 2,
+      "adminNext": "publish_quote"
     }
   },
   "branches": {

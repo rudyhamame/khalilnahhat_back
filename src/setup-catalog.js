@@ -11,6 +11,7 @@ const slug=z.string().trim().min(1).max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 const image=z.string().trim().max(2048).refine(value=>!value||value.startsWith('/echo/')||/^https:\/\//i.test(value),'Use an HTTPS image URL.');
 const isOffering=row=>row?.kind==='service'&&(CORE_SERVICES.includes(row.id)||row.serviceType==='offering');
 const fields={
+ hasBookingDetails:z.boolean().default(false),
  serviceType:z.enum(['offering','equipment-category']).optional(),
  icon:z.enum(['','microphone','audio','disc','monitor','sparkles','lighting','building','box']).default(''),
  selectionField:z.enum(['','music.mcRequested','music.djRequested','rental.requested']).default(''),
@@ -37,13 +38,26 @@ function migrateDefaults(){
   const rental=defaults.find(row=>row.kind==='service'&&row.id==='rental');
   await Entry.updateOne({key:'service:rental'},{$setOnInsert:{key:'service:rental',value:rental}},{upsert:true});
   await require('./service-content-backfill').backfillBookingServiceContent(Entry);
+  await ensureServiceSections();
  })().catch(error=>{migrated=null;throw error;});
  return migrated;
+}
+async function allocateServiceSection(){
+ const meta=await Entry.findOneAndUpdate({key:'_meta:service-sections'},{$inc:{'value.last':1}},{new:true}).lean();
+ return meta.value.last;
+}
+async function ensureServiceSections(){
+ const rows=await Entry.find({key:/^service:/}).sort({createdAt:1,key:1}).lean();
+ const offerings=rows.filter(row=>row.value?.serviceType==='offering'&&!CORE_SERVICES.includes(row.value.id));
+ await Entry.updateOne({key:'_meta:service-sections'},{$max:{'value.last':Math.max(3,...offerings.map(row=>Number(row.value.bookingSection)||3))}},{upsert:true});
+ for(const row of offerings.filter(row=>!row.value.bookingSection))await Entry.updateOne({key:row.key,'value.bookingSection':{$exists:false}},{$set:{'value.bookingSection':await allocateServiceSection()}});
 }
 async function list(admin=false){
  await migrateDefaults();
  const rows=await Entry.find({key:{$not:/^_meta:/}}).lean();
- const values=rows.map(row=>row.value),rental=values.find(row=>row?.kind==='service'&&row.id==='rental');
+ const values=rows.map(row=>row.value);
+ require('./eventOrderCore.mjs').registerServiceChoiceFields(values.filter(row=>row&&!row.deleted&&row.isActive!==false));
+ const rental=values.find(row=>row?.kind==='service'&&row.id==='rental');
  const rentalPublished=!rental||(!rental.deleted&&rental.isActive!==false);
  return values.filter(row=>row&&!row.deleted&&(admin||row.isActive)&&(admin||rentalPublished||row.kind!=='service'||isOffering(row))).sort((a,b)=>a.sortOrder-b.sortOrder||a.name.localeCompare(b.name));
 }
@@ -69,7 +83,8 @@ function registerSetupCatalog(app,{requireAdmin}){
   if(value.kind==='service'&&isOffering(value)){value.selectionField=value.id==='dj'?'music.djRequested':value.id==='mc'?'music.mcRequested':value.id==='rental'?'rental.requested':'';value.equipmentIds=[];}
   if(value.kind==='service'&&!value.category)value.category=value.id; // equipment now points at the service id; category is only a legacy label
   if(value.equipmentIds.length&&await Equipment.countDocuments({slug:{$in:[...new Set(value.equipmentIds)]}})!==new Set(value.equipmentIds).size)return res.status(400).json({message:'Choose existing equipment items.'});
-  const item={...value,equipmentIds:[...new Set(value.equipmentIds)],priceId:value.kind==='service'?'service-'+value.id:''};
+  const bookingSection=isOffering(value)&&!CORE_SERVICES.includes(value.id)?current?.bookingSection||await allocateServiceSection():undefined;
+  const item={...value,...(bookingSection?{bookingSection}:{}),equipmentIds:[...new Set(value.equipmentIds)],priceId:value.kind==='service'?'service-'+value.id:''};
   if(value.kind==='service')await ServicePrice.updateOne({serviceId:item.priceId},{$set:{name:item.name,category:'Service'},$setOnInsert:{amountCents:0,currency:'CAD',isActive:true}},{upsert:true});
   if(creating){const prior=await Entry.findOne({key}).lean();if(prior)await Entry.updateOne({key},{$set:{value:item}});else await Entry.create({key,value:item});}else await Entry.updateOne({key},{$set:{value:item}},{upsert:true});
   res.status(creating?201:200).json({item});
@@ -97,7 +112,7 @@ function registerSetupCatalog(app,{requireAdmin}){
   if(!current)return res.status(404).json({message:'Service not found.'});
   const cleanup=await permanentDeletion.prepare(current);
   // Keep only a seed-suppression marker; no deleted content or media survives.
-  await Entry.updateOne({key},{$set:{value:{id:id.data,kind:'service',deleted:true,sortOrder:current.sortOrder}}},{upsert:true});
+  await Entry.updateOne({key},{$set:{value:{id:id.data,kind:'service',deleted:true,sortOrder:current.sortOrder,...(current.bookingSection?{bookingSection:current.bookingSection}:{})}}},{upsert:true});
   await permanentDeletion.finish(cleanup);
   res.json({removed:true,id:id.data});
  };
@@ -118,7 +133,7 @@ function registerSetupCatalog(app,{requireAdmin}){
  const probe=()=>{const out={code:200,body:null},res={status(code){out.code=code;return res;},json(body){out.body=body;return res;}};return [res,out];};
  const slugOf=name=>name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80);
 
- const offeringInput=z.object({name:fields.name,nameAr:fields.nameAr,description:fields.description,descriptionAr:fields.descriptionAr,icon:fields.icon,imageUrl:fields.imageUrl,isActive:fields.isActive,sortOrder:fields.sortOrder}).strict();
+ const offeringInput=z.object({hasBookingDetails:fields.hasBookingDetails,name:fields.name,nameAr:fields.nameAr,description:fields.description,descriptionAr:fields.descriptionAr,icon:fields.icon,imageUrl:fields.imageUrl,isActive:fields.isActive,sortOrder:fields.sortOrder}).strict();
  const offerings=async()=>({items:(await list(true)).filter(isOffering)});
  app.get('/api/admin/services',requireAdmin,wrap(async(_req,res)=>res.set('Cache-Control','no-store').json(await offerings())));
  app.post('/api/admin/services',requireAdmin,wrap(async(req,res)=>{

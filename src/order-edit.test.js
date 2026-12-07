@@ -5,7 +5,7 @@ const routes={};const app={post:(p,...h)=>{routes[p]=h[h.length-1];},get(){},pat
 let sr;
 const Model={findOne:async()=>sr};
 const notified=[];
-registerQuoteLifecycle(app,{requireAuth:1,requireAdmin:1,serialize:x=>x,Model,notify:async(...args)=>{notified.push(args);return {sent:true};}});
+registerQuoteLifecycle(app,{requireAuth:1,requireAdmin:1,serialize:x=>x,Model,loadServiceCatalog:async()=>[{id:'event-coordination',kind:'service',serviceType:'offering',name:'Event Coordination',isActive:true,bookingSection:4}],notify:async(...args)=>{notified.push(args);return {sent:true};}});
 const order=core.createEventOrder();
 Object.assign(order.customer,{firstName:'A',lastName:'B',email:'a@b.co',phone:'+14165550101',contactMethod:'email'});
 Object.assign(order.event,{type:'wedding',date:'2099-01-01',startTime:'18:00',endTime:'23:00',guestCount:50,venue:{name:'Hall',address:'1 St',city:'Toronto',country:'Canada'}});
@@ -63,4 +63,18 @@ test('service selections and rental decisions can be edited in the booking',asyn
 test('batched service and DJ choices retain the last explicit choice consistently',async()=>{
  sr=mk();const r=await call({patches:[{path:'services',value:['dj','mc']},{path:'music.djRequested',value:false}],quoteRevision:2,acknowledgeReset:true});
  assert.equal(r.code,200,JSON.stringify(r.body));assert.deepEqual(sr.order.services,['mc']);assert.equal(sr.order.music.djRequested,false);assert.equal(sr.order.music.mcRequested,true);assert.deepEqual(sr.items.map(item=>item.serviceId),['svc-mc']);
+});
+
+test('admin and owner edit an independent service decision and preserve legacy selections',async()=>{
+ const path='music.serviceChoices.event-coordination.requested';
+ for(const admin of [false,true]){
+  sr=mk();delete sr.order.music.serviceChoices;sr.order.music.additionalServices=['event-coordination'];
+  const res={code:200,status(c){this.code=c;return this;},json(b){this.body=b;return this;}};
+  await routes[`/api/service-requests/:id/${admin?'admin-':''}order-edit`]({params:{id:'x'},body:{path,value:false,acknowledgeReset:true},authUser:{_id:admin?'admin':'u1'}},res);
+  assert.equal(res.code,200,JSON.stringify(res.body));assert.equal(sr.order.music.serviceChoices['event-coordination'].requested,false);assert.equal(sr.modificationHistory.at(-1).actorRole,admin?'admin':'client');
+ }
+ sr=mk();assert.equal((await call({path,value:'yes'})).code,400);
+ sr=mk();assert.equal((await call({path:'music.serviceChoices.constructor.requested',value:true})).code,400);
+ sr=mk();assert.equal((await call({path:'music.serviceChoices',value:{}})).code,400);
+ sr=mk();assert.equal((await call({path:'music.serviceChoices.missing-service.requested',value:true,acknowledgeReset:true})).code,400);
 });

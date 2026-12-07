@@ -530,14 +530,14 @@
      "shortAr": "الفنانون المفضلون"
     },
     {
-     "key": "music.additionalServices",
-     "label": "Other Echo services for your event",
-     "ar": "خدمات إيكو إضافية لفعاليتك",
-     "type": "tags",
-     "short": "Other Echo services",
-     "shortAr": "خدمات إيكو إضافية",
+     "key": "music.serviceChoices",
+     "label": "Service decisions (internal storage)",
+     "short": "Service decisions",
+     "shortAr": "قرارات الخدمات",
+     "type": "serviceChoices",
      "manualOnly": true,
-     "hidden": true
+     "hidden": true,
+     "internal": true
     }
    ]
   },
@@ -594,5 +594,11 @@
     }
    ]
   }
- ]
+ ],
+ "serviceOfferings": {
+  "firstSection": 4,
+  "prefix": "music.serviceChoices",
+  "requestedAtom": 1,
+  "detailsAtom": 2
+ }
 }

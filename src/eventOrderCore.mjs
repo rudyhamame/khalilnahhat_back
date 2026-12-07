@@ -2,6 +2,33 @@ import {validFavouriteSongs} from './favouriteSongs.mjs';
 import contract from './eventOrderContract.json' with { type: 'json' };
 export { contract };
 export const fields = contract.sections.flatMap(section => section.fields.map(field => ({ ...field, gate: field.gate ?? section.gate })));
+// Catalogue services have independent atoms; the map is storage, never a displayed atom.
+const SERVICE_ID=/^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+let serviceDefinitions=[],activeBookingRules={};
+export const serviceChoicePath=id=>`music.serviceChoices.${id}.requested`;
+export function serviceChoiceField(path){
+ const match=/^music\.serviceChoices\.([a-z0-9]+(?:-[a-z0-9]+)*)\.(requested|details)$/.exec(path||'');
+ if(!match||match[1].length>80||['__proto__','prototype','constructor'].includes(match[1]))return null;
+ const known=serviceDefinitions.find(field=>field.key===path);if(known)return known;
+ const details=match[2]==='details',name=match[1].replaceAll('-',' ');
+ return {key:path,type:details?'textarea':'boolean',label:details?`${name} details`:name,short:details?`${name} details`:name,shortAr:name,manualOnly:true,hidden:true,...(details?{maxLength:3000,gate:serviceChoicePath(match[1])}:{})};
+}
+export const serviceChoiceFields=()=>serviceDefinitions;
+export function registerServiceChoiceFields(rows=[]){
+ const custom=rows.filter(row=>row.kind==='service'&&row.serviceType==='offering'&&!['dj','mc','rental'].includes(row.id)&&SERVICE_ID.test(row.id)).sort((a,b)=>(a.bookingSection??1e6)-(b.bookingSection??1e6)||(a.sortOrder??0)-(b.sortOrder??0)||a.id.localeCompare(b.id));
+ serviceDefinitions=custom.flatMap((row,index)=>{
+  const section=`03.${String(row.bookingSection||(contract.serviceOfferings?.firstSection||4)+index).padStart(2,'0')}`,key=serviceChoicePath(row.id),base={section,serviceName:row.name,serviceNameAr:row.nameAr||'',serviceId:row.id,manualOnly:true,hidden:true,required:false};
+  return [{...base,key,code:section+'.01',label:row.name,short:row.name,shortAr:row.nameAr||row.name,type:'boolean'},...(row.hasBookingDetails?[{...base,key:`music.serviceChoices.${row.id}.details`,code:section+'.02',label:`${row.name} details`,short:`${row.name} details`,shortAr:`تفاصيل ${row.nameAr||row.name}`,type:'textarea',maxLength:3000,gate:key}]:[])];
+ });
+ fields.splice(0,fields.length,...fields.filter(field=>!field.key.startsWith('music.serviceChoices.')),...serviceDefinitions);
+ aiFields.splice(0,aiFields.length,...aiFields.filter(field=>!field.key.startsWith('music.serviceChoices.')),...serviceDefinitions);
+ applyBookingRules(activeBookingRules);
+}
+export const orderField=path=>aiFields.find(field=>field.key===path)||serviceChoiceField(path);
+export function selectedServiceOfferings(order){
+ const choices=order?.music?.serviceChoices;
+ return [...new Set([...(Array.isArray(order?.music?.additionalServices)?order.music.additionalServices:[]).filter(id=>choices?.[id]?.requested===undefined),...Object.entries(choices||{}).filter(([,row])=>row?.requested===true).map(([id])=>id)])];
+}
 const planningNames={brideName:['Bride','العروس'],groomName:['Groom','العريس'],timeline:['Timeline','الجدول الزمني'],partyEntrances:['Party entrances','دخول المدعوين'],entranceSongs:['Entrance songs','أغاني الدخول'],firstDance:['First dance','الرقصة الأولى'],parentDances:['Parent dances','رقصات الأهل'],dinnerMusic:['Dinner music','موسيقى العشاء'],cakeCutting:['Cake cutting','تقطيع الكعكة'],announcements:['Announcements','الإعلانات'],mustPlay:['Must play','أغانٍ مطلوبة'],doNotPlay:['Do not play','أغانٍ ممنوعة'],specialRequests:['Special requests','طلبات خاصة']};
 // The after-confirmation planning worksheet is filled by the client in the dashboard only: the booking conversation (text or voice) can read it but never creates these atoms.
 const planningFields=Object.entries(planningNames).map(([key,[short,shortAr]])=>({key:'planning.'+key,label:key,short,shortAr,type:'textarea',manualOnly:true}));
@@ -11,6 +38,7 @@ const contractRules=new WeakMap();
 const baseOf=field=>contractRules.get(field)||contractRules.set(field,{required:field.required,maxLength:field.maxLength,options:field.options}).get(field);
 const setOrDrop=(field,name,value)=>{if(value===undefined)delete field[name];else field[name]=value;};
 export function applyBookingRules(rules){
+  activeBookingRules=rules||{};
   for(const field of fields){
     const base=baseOf(field),rule=rules?.[field.key]||{};
     setOrDrop(field,'required',rule.required??base.required);setOrDrop(field,'requiredOverride',rule.required);setOrDrop(field,'maxLength',rule.maxLength??base.maxLength);setOrDrop(field,'options',rule.options??base.options);
@@ -21,7 +49,8 @@ export function cleanBookingRules(input){
   if(!input||typeof input!=='object'||Array.isArray(input))throw new Error('Rules must be an object.');
   const out={};
   for(const [key,rule] of Object.entries(input)){
-    const field=fields.find(item=>item.key===key);if(!field)throw new Error(`Unknown atom ${key}.`);
+    if(key==='music.additionalServices')continue; // Retire the former aggregate rule during migration.
+    const field=orderField(key);if(!field)throw new Error(`Unknown atom ${key}.`);
     if(!rule||typeof rule!=='object'||Object.keys(rule).some(name=>!['required','maxLength','options'].includes(name)))throw new Error(`Invalid rule for ${key}.`);
     const base=baseOf(field),clean={};
     if(rule.required!==undefined){if(typeof rule.required!=='boolean')throw new Error(`${key}: required must be true or false.`);if(rule.required!==Boolean(base.required)||key==='event.title')clean.required=rule.required;}
@@ -35,7 +64,7 @@ export const aiFields = [...fields,...planningFields,{key:'equipment',label:'Equ
 // The short name people see in summaries, reviews and task lists (the long `label` is the form prompt). One place, both languages.
 // The shown name of one option of a field (for example the "phone" contact method), from the same contract.
 export const optionName=(key,option,ar=false)=>{const names=aiFields.find(item=>item.key===key)?.optionNames?.[option];return names?names[ar?1:0]:String(option??'');};
-export const fieldName=(key,ar=false)=>{const field=aiFields.find(item=>item.key===key);return field?(ar?field.shortAr:field.short)||field.label:'';};
+export const fieldName=(key,ar=false)=>{const field=orderField(key);return field?(ar?field.shortAr:field.short)||field.label:'';};
 // An equipment list from a model may repeat an item or give a quantity as text ("2"): merge repeats (the last wins) and read whole-number text, so one slip does not reject the whole selection.
 function tidyEquipment(list){
  if(!Array.isArray(list))return list;
@@ -77,7 +106,11 @@ export function decodePatchValue(field,value){
  if(typeof value==='string'&&(value==='null'||['number','coordinate','boolean','multi','links','songs','tags','pairs','attachments','equipment'].includes(field.type))){try{const parsed=JSON.parse(value);return field.type==='equipment'?tidyEquipment(parsed):parsed;}catch{return undefined;}}
  return field.type==='equipment'?tidyEquipment(value):value;
 }
-export const getPath = (object, path) => path.split('.').reduce((value, key) => value?.[key], object);
+export const getPath = (object, path) => {
+ const value=path.split('.').reduce((value,key)=>value?.[key],object);
+ if(value===undefined){const match=/^music\.serviceChoices\.([a-z0-9]+(?:-[a-z0-9]+)*)\.requested$/.exec(path);if(match&&Array.isArray(object?.music?.additionalServices)&&object.music.additionalServices.includes(match[1]))return true;}
+ return value;
+};
 function put(object, path, value) {
   const keys=path.split('.'); let target=object;
   for(const key of keys.slice(0,-1))target=target[key] ||= {};
@@ -106,7 +139,7 @@ export const formatPostalCode=value=>typeof value==='string'?value.toUpperCase()
 export const validPostalCode=value=>typeof value==='string'&&/^[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z] ?\d[ABCEGHJ-NPRSTV-Z]\d$/i.test(value.trim());
 export function createEventOrder() {
   const order={schemaVersion:contract.version,source:'manual',accountDetailsImported:false};
-  for(const field of fields)put(order,field.key,['multi','links','songs','tags','pairs','attachments'].includes(field.type)?[]:null);
+  for(const field of fields)put(order,field.key,field.type==='serviceChoices'?{}:['multi','links','songs','tags','pairs','attachments'].includes(field.type)?[]:null);
   order.event.timezone=contract.timezone;
   order.equipment=[];
   // This belongs to the confirmed-booking workflow, not the quote questionnaire.
@@ -116,7 +149,7 @@ export function createEventOrder() {
 // The most a client may attach to one booking: 10 inspiration photos and 5 event documents.
 const ATTACHMENT_LIMITS={'references.photos':10,'references.files':5};
 export function validValue(field, value) {
-  if(field.key==='music.additionalServices')return Array.isArray(value)&&value.length<=40&&new Set(value).size===value.length&&value.every(id=>typeof id==='string'&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id)&&id.length<=80);
+  if(field.type==='serviceChoices')return value!==null&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length<=40&&Object.entries(value).every(([id,row])=>SERVICE_ID.test(id)&&id.length<=80&&!['constructor','prototype','__proto__'].includes(id)&&row&&typeof row==='object'&&!Array.isArray(row)&&Object.entries(row).every(([key,value])=>key==='requested'?(value===null||typeof value==='boolean'):key==='details'?(value===null||typeof value==='string'&&value.length<=3000):['name','nameAr'].includes(key)?typeof value==='string'&&value.length<=160:key==='section'?/^03\.\d{2,}$/.test(value):false));
   if(field.key==='event.venue.country')return value===null||value==='Canada';
   if(field.key==='music.favouriteSongs')return validFavouriteSongs(value);
   if(field.type==='equipment')return Array.isArray(value)&&value.length<=100&&new Set(value.map(item=>item?.id)).size===value.length&&value.every(item=>item&&typeof item.id==='string'&&/^[a-z0-9-]+$/.test(item.id)&&item.id.length<=160&&Number.isSafeInteger(item.quantity)&&item.quantity>0&&item.quantity<=10000);
@@ -168,11 +201,15 @@ export function customerNameParts(customer={}) {
 }
 export function normalizeEventOrder(input) {
   input={...input,customer:{...input?.customer,...customerNameParts(input?.customer)}};
+  const legacy=input.music?.additionalServices;
+  const choices=input.music?.serviceChoices;
+  if(Array.isArray(legacy)&&choices===undefined)input={...input,music:{...input.music,serviceChoices:Object.fromEntries(legacy.filter(id=>typeof id==='string'&&SERVICE_ID.test(id)&&id.length<=80&&!['constructor','prototype','__proto__'].includes(id)).map(id=>[id,{requested:true}]))}};
   // Only DJ, MC and Equipment Rental are services; an older draft's Sound/Lighting/LED/Effects/Corporate entries were equipment groups and become Equipment Rental.
   if(Array.isArray(input.services))input.services=[...new Set(input.services.map(id=>['dj','mc','rental'].includes(id)?id:'rental'))];
   const order=createEventOrder();
   order.accountDetailsImported=input?.accountDetailsImported===true;
-  for(const field of fields){let value=getPath(input,field.key);if(field.key==='event.venue.postalCode')value=formatPostalCode(value);if(field.key==='additional.voucherCode'&&typeof value==='string')value=value.trim().toUpperCase();if(value!==undefined&&validValue(field,value))put(order,field.key,Array.isArray(value)?[...new Set(value)]:value);}
+  for(const field of fields){let value=getPath(input,field.key);if(field.key==='event.venue.postalCode')value=formatPostalCode(value);if(field.key==='additional.voucherCode'&&typeof value==='string')value=value.trim().toUpperCase();if(value!==undefined&&validValue(field,value))put(order,field.key,Array.isArray(value)?[...new Set(value)]:field.type==='serviceChoices'?structuredClone(value):value);}
+  for(const field of serviceDefinitions.filter(field=>field.key.endsWith('.requested'))){const choice=order.music.serviceChoices?.[field.serviceId];if(choice?.requested!=null){choice.name||=field.serviceName;choice.nameAr||=field.serviceNameAr;choice.section||=field.section;}}
   for(const field of planningFields){const value=getPath(input,field.key);if(value!==undefined&&validValue(field,value))put(order,field.key,value);}
   // Special requests is no longer a data atom: what a client already wrote there becomes the Additional notes.
   const oldSpecial=getPath(input,'additional.specialRequests');
@@ -230,16 +267,17 @@ export function applyDraftAccountProfile(order,user){
 // Awareness is broader than write access: location provenance is readable, but
 // only a real venue selection may write it. Account fields stay account-owned.
 export function isAiEditableField(path){
- const field=aiFields.find(item=>item.key===path);
+ const field=orderField(path);
  return Boolean(field&&path!=='event.venue.country'&&!field.manualOnly&&!isLockedField(path));
 }
 export function updateOrderField(order,path,value,{ai=false}={}) {
   if(path==='event.venue.postalCode')value=formatPostalCode(value);
   if(path==='additional.voucherCode'&&typeof value==='string')value=value.trim().toUpperCase();
   if(isLockedField(path)||(ai&&!isAiEditableField(path)))return order;
-  const field=(ai?aiFields:fields).find(item=>item.key===path);
+  const field=(ai?aiFields:fields).find(item=>item.key===path)||serviceChoiceField(path);
   if(!field||!validValue(field,value))return order;
   const next=structuredClone(order);put(next,path,value);
+  if(field.serviceId){const choice=next.music.serviceChoices[field.serviceId];choice.name=field.serviceName;choice.nameAr=field.serviceNameAr;choice.section=field.section;}
   // Explicit service decisions stay in sync with the canonical booking selections.
   if(path==='music.djRequested'&&typeof value==='boolean')next.services=value?[...new Set([...(next.services||[]),'dj'])]:(next.services||[]).filter(id=>id!=='dj');
   if(path==='services'&&Array.isArray(value)){

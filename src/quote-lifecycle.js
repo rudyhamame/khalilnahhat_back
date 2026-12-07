@@ -53,7 +53,7 @@ async function deleteBooking(sr, { EventBooking, Meeting, remove, StoredFile, re
   return { deleted: Boolean(removed), cloudinaryCleanupPending: Boolean(removed?.cloudinaryCleanupPending)||fileCleanupPending };
 }
 
-function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Model = ServiceRequest, sendDecision = sendBookingDecision, sendRequested = sendBookingRequested, notify = notifyBooking, deleteRequest, endCompletedAppointment = booking => require('./booking-meeting').endCompletedAppointment(booking), releaseBooking = id => require('./payments').EventBooking.deleteOne({requestId:id}), loadEquipment = () => require('./equipment').Equipment.find({isActive:true}).lean() }) {
+function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Model = ServiceRequest, sendDecision = sendBookingDecision, sendRequested = sendBookingRequested, notify = notifyBooking, deleteRequest, endCompletedAppointment = booking => require('./booking-meeting').endCompletedAppointment(booking), releaseBooking = id => require('./payments').EventBooking.deleteOne({requestId:id}), loadServiceCatalog = () => require('./setup-catalog').list(), loadEquipment = () => require('./equipment').Equipment.find({isActive:true}).lean() }) {
   const find = (id) => Model.findOne({ externalId: id });
   const notFound = (res) => res.status(404).json({ message: 'Service request not found.' });
   const own = (req, sr) => sr && String(sr.userId) === String(req.authUser._id);
@@ -160,11 +160,11 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
   const eventOrder = require('./event-order');
   const SERVICE_CHOICES = new Map([['music.djRequested','dj'],['music.mcRequested','mc']]);
   const READ_ONLY = new Set(['customer.email', 'event.venue.latitude', 'event.venue.longitude', 'event.venue.source', 'event.venue.sourceId', 'event.venue.sourceAttribution']);
-  const AFFECTS_AVAILABILITY = path => /^event\.(type|title|date|startTime|endTime|guestCount|venue\.|setup\.)/.test(path);
+  const AFFECTS_AVAILABILITY = path => Boolean(eventOrder.serviceChoiceField(path))||/^event\.(type|title|date|startTime|endTime|guestCount|venue\.|setup\.)/.test(path);
   // One handler for both: the owner edits their own booking; an administrator edits any booking from the admin Booking pages.
   const orderEdit = (admin) => async (req, res) => {
-    const patchSchema=z.object({path:z.string().max(80),value:z.any(),place:z.record(z.any()).optional()});
-    const parsed=z.object({path:z.string().max(80).optional(),value:z.any().optional(),patches:z.array(patchSchema).min(1).max(100).optional(),quoteRevision:z.number().int().nonnegative().optional(),acknowledgeReset:z.boolean().optional(),place:z.record(z.any()).optional(),countsAsModification:z.boolean().optional()}).refine(body=>Boolean(body.path)!==Boolean(body.patches)&&(!body.patches||body.quoteRevision!==undefined)).safeParse(req.body);
+    const patchSchema=z.object({path:z.string().max(140),value:z.any(),place:z.record(z.any()).optional()});
+    const parsed=z.object({path:z.string().max(140).optional(),value:z.any().optional(),patches:z.array(patchSchema).min(1).max(100).optional(),quoteRevision:z.number().int().nonnegative().optional(),acknowledgeReset:z.boolean().optional(),place:z.record(z.any()).optional(),countsAsModification:z.boolean().optional()}).refine(body=>Boolean(body.path)!==Boolean(body.patches)&&(!body.patches||body.quoteRevision!==undefined)).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: 'Choose details and their new values.' });
     const patches=(parsed.data.patches||[{path:parsed.data.path,value:parsed.data.value,place:parsed.data.place}]).map(patch=>({...patch,value:patch.path==='event.venue.postalCode'&&typeof patch.value==='string'?patch.value.toUpperCase():patch.value}));
     if(new Set(patches.map(patch=>patch.path)).size!==patches.length)return res.status(400).json({message:'Each booking detail can appear only once.'});
@@ -174,9 +174,15 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     if (!sr.order || sr.status === STATUS.CANCELLED) return res.status(409).json({ message: 'This booking can no longer be edited.' });
     for(const {path,value} of patches){
       if(path==='event.venue.country')return res.status(400).json({message:'The country is fixed to Canada.'});
-      const field = (path === 'equipment' ? eventOrder.aiFields : eventOrder.fields).find(item => item.key === path);
-      if (!field || READ_ONLY.has(path) || path.startsWith('customer.')) return res.status(400).json({ message: 'Personal info comes from your account. Change it in your account, not in the booking.' });
+      const field = eventOrder.orderField(path);
+      if (!field || field.internal || READ_ONLY.has(path) || path.startsWith('customer.')) return res.status(400).json({ message: 'Personal info comes from your account. Change it in your account, not in the booking.' });
       if (!eventOrder.validValue(field, value)) return res.status(400).json({ message: 'That value is not valid for this detail.', fields:[path] });
+    }
+    const customChanges=patches.filter(patch=>eventOrder.serviceChoiceField(patch.path));
+    if(customChanges.some(patch=>patch.path.endsWith('.requested')&&patch.value===true)){
+      try{const live=await loadServiceCatalog();eventOrder.registerServiceChoiceFields(live);
+        if(customChanges.some(patch=>patch.path.endsWith('.requested')&&patch.value===true&&!live.some(row=>row.id===patch.path.split('.')[2]&&row.serviceType==='offering'&&row.isActive!==false)))return res.status(400).json({message:'This service is no longer published. Review your services before adding it.'});
+      }catch{return res.status(503).json({message:'Services are temporarily unavailable. Please retry.'});}
     }
     if (parsed.data.quoteRevision !== undefined && parsed.data.quoteRevision !== (sr.quoteRevision || 0)) return res.status(409).json({ message: 'The booking changed. Reload before editing.' });
     if(!admin&&sr.depositSentAt&&!(sr.payments||[]).some(payment=>!payment.voided))return res.status(409).json({code:'DEPOSIT_LOCKED',message:'Wait for the team to verify the deposit before changing this booking.'});
@@ -185,7 +191,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     const affectsAvailability = patches.some(({path})=>AFFECTS_AVAILABILITY(path)||path==='equipment'||path==='services'||path==='rental.requested'||SERVICE_CHOICES.has(path));
     const rentalDisabled=patches.some(patch=>patch.path==='rental.requested'&&patch.value!==true);
     const equipmentPatch=rentalDisabled?{path:'equipment',value:[]}:patches.find(patch=>patch.path==='equipment');
-    const servicePatches=patches.filter(patch=>SERVICE_CHOICES.has(patch.path)||patch.path==='services'||patch.path==='rental.requested');
+    const servicePatches=patches.filter(patch=>SERVICE_CHOICES.has(patch.path)||patch.path==='services'||patch.path==='rental.requested'||eventOrder.serviceChoiceField(patch.path)&&patch.path.endsWith('.requested'));
     if(servicePatches.length&&(journey.rule(sr.status).isBooked||sr.status===STATUS.ACCEPTED))return res.status(409).json({message:'Contact us to change services after accepting the quote.'});
     // Every modification of an unpaid, open booking requires a fresh availability check and quote.
     const freshQuote=journey.rule(sr.status).repriceable&&!journey.rule(sr.status).isBooked&&!(sr.payments||[]).some(p=>!p.voided);
@@ -203,7 +209,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
         }
       } catch(error) { return res.status(400).json({message:error.message}); }
     }
-    const next = structuredClone(sr.order.toObject ? sr.order.toObject() : sr.order);
+    const next = eventOrder.normalizeEventOrder(sr.order.toObject ? sr.order.toObject() : sr.order);
     for(const {path,value,place} of patches){
       const keys = path.split('.'); let target = next; for (const key of keys.slice(0, -1)) target = target[key] = target[key] && typeof target[key] === 'object' ? target[key] : {};
       target[keys.at(-1)] = path==='equipment' ? equipmentItems.map(item=>({id:item.serviceId,name:item.name,quantity:item.quantity})) : value;
@@ -295,7 +301,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     if(!admin&&entry.source==='personal-info')return res.status(409).json({message:'Personal info can only be changed from the Personal info tab.'});
     if (!admin&&(sr.depositSentAt || (sr.payments || []).some(p => !p.voided))) return res.status(409).json({ message: 'This booking has a deposit report or payment. Contact us to change it.' });
     const after = entry.after || (history[index + 1] && before(history[index + 1])) || (sr.order.toObject ? sr.order.toObject() : sr.order);
-    const next = structuredClone(sr.order.toObject ? sr.order.toObject() : sr.order);
+    const next = eventOrder.normalizeEventOrder(sr.order.toObject ? sr.order.toObject() : sr.order);
     for (const path of changedPaths(before(entry), after)) { // put back only what this modification changed
       const keys = path.split('.'); let target = next; for (const key of keys.slice(0, -1)) target = target[key] = target[key] && typeof target[key] === 'object' ? target[key] : {};
       const old = valueAt(before(entry), path); target[keys.at(-1)] = old === undefined ? null : structuredClone(old);

@@ -127,12 +127,6 @@
       ]
     ],
     [
-      "03.05",
-      [
-        "music.additionalServices"
-      ]
-    ],
-    [
       "04.01",
       [
         "references.photos",
@@ -193,13 +187,6 @@
       "title": "Rental equipment",
       "requiresAny": [
         "rental"
-      ]
-    },
-    {
-      "code": "03.05",
-      "title": "Other Echo services",
-      "requiresAny": [
-        "custom"
       ]
     },
     {
@@ -431,7 +418,7 @@
       "branch": "services",
       "ref": ""
     },
-    "music.additionalServices": {
+    "music.serviceChoices": {
       "step": "music",
       "branch": "services",
       "ref": "offerings"
@@ -969,14 +956,14 @@
             "shortAr": "الفنانون المفضلون"
           },
           {
-            "key": "music.additionalServices",
-            "label": "Other Echo services for your event",
-            "ar": "خدمات إيكو إضافية لفعاليتك",
-            "type": "tags",
-            "short": "Other Echo services",
-            "shortAr": "خدمات إيكو إضافية",
+            "key": "music.serviceChoices",
+            "label": "Service decisions (internal storage)",
+            "short": "Service decisions",
+            "shortAr": "قرارات الخدمات",
+            "type": "serviceChoices",
             "manualOnly": true,
-            "hidden": true
+            "hidden": true,
+            "internal": true
           }
         ]
       },
@@ -1033,7 +1020,13 @@
           }
         ]
       }
-    ]
+    ],
+    "serviceOfferings": {
+      "firstSection": 4,
+      "prefix": "music.serviceChoices",
+      "requestedAtom": 1,
+      "detailsAtom": 2
+    }
   },
   "pathOwners": [
     [
@@ -1083,5 +1076,11 @@
       "MC Hosting",
       "تقديم الحفل"
     ]
+  },
+  "serviceOfferings": {
+    "firstSection": 4,
+    "prefix": "music.serviceChoices",
+    "requestedAtom": 1,
+    "detailsAtom": 2
   }
 }

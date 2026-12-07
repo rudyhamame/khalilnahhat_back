@@ -122,12 +122,7 @@
     [
       "03.03",
       [
-        "rental.requested"
-      ]
-    ],
-    [
-      "03.04",
-      [
+        "rental.requested",
         "event.setup.requirements"
       ]
     ],
@@ -199,10 +194,6 @@
       "requiresAny": [
         "rental"
       ]
-    },
-    {
-      "code": "03.04",
-      "title": "Setup requirements"
     },
     {
       "code": "03.05",
@@ -332,8 +323,8 @@
     },
     "event.setup.requirements": {
       "step": "music",
-      "branch": "client",
-      "ref": ""
+      "branch": "services",
+      "ref": "rental"
     },
     "event.venue.latitude": {
       "step": "event",
@@ -1080,8 +1071,8 @@
   ],
   "rentalEquipment": {
     "section": "03.03",
-    "first": 2,
-    "note": "The rental question is 03.03.01; every catalogue equipment item is an atom of the same section 03.03, numbered 03.03.02, 03.03.03 ... in catalogue order (category by category)."
+    "first": 3,
+    "note": "The rental question is 03.03.01 and Setup notes is 03.03.02. Catalogue equipment atoms start at 03.03.03 in category order."
   },
   "viewerNames": {
     "music.djRequested": [

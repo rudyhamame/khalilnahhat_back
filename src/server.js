@@ -1529,7 +1529,7 @@ require('./pricing-catalog').registerPricingRoutes(app, requireAdmin);
 require('./pricing-lists').registerPricingListRoutes(app, requireAdmin);
 require('./equipment-3d').registerEquipment3D(app,{requireAdmin});
 registerPlanning(app, { requireAuth, serialize: serializeServiceRequest });
-require('./simulation-drafts').registerSimulationDrafts(app,{requireAuth});
+require('./simulation-drafts').registerSimulationDrafts(app,{requireAuth,requireAdmin});
 registerMeetings(app, { requireAuth, requireAdmin });
 registerMeetingRoom(app, { requireAuth, Meeting: MeetingModel, Booking: ServiceRequest });
 registerAccount(app, { requireAuth, getFrontendUrl });

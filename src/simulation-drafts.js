@@ -16,11 +16,11 @@ const layoutSchema = z.object({
 }).strict();
 const Model = mongoose.models.SimulationDraft || mongoose.model('SimulationDraft',new mongoose.Schema({_id:String,version:Number,layout:mongoose.Schema.Types.Mixed},{timestamps:true}));
 const view = row => row ? {version:row.version,layout:row.layout,updatedAt:row.updatedAt} : null;
-function registerSimulationDrafts(app,{requireAuth}) {
+function registerSimulationDrafts(app,{requireAuth,requireAdmin}) {
   const base='/api/ai-booking/simulation-draft';
   const wrap=fn=>async(req,res)=>{res.set('Cache-Control','no-store');try{await fn(req,res,String(req.authUser._id));}catch(error){res.status(error instanceof z.ZodError?400:503).json({message:error instanceof z.ZodError?error.issues[0].message:'Simulation draft could not be saved or loaded.'});}};
   app.get(base,requireAuth,wrap(async(_req,res,owner)=>res.json({item:view(await Model.findById(owner).lean())})));
-  app.put(base,requireAuth,wrap(async(req,res,owner)=>{
+  app.put(base,requireAuth,requireAdmin,wrap(async(req,res,owner)=>{
     const body=z.object({version:z.number().int().nonnegative(),layout:layoutSchema}).strict().parse(req.body);
     const ids=[...new Set(body.layout.equipment.map(item=>item.id))];
     if(ids.length!==body.layout.equipment.length||await Equipment.countDocuments({slug:{$in:ids}})!==ids.length)return res.status(400).json({message:'Choose distinct existing equipment items.'});

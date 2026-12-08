@@ -123,6 +123,8 @@ export function hasEventDraftContent(order) {
   return aiFields.some(field=>{
     if(field.key.startsWith('customer.')||['additional.voucherCode','event.venue.country','event.venue.province','event.venue.source','event.venue.sourceId','event.venue.sourceAttribution'].includes(field.key)||field.type==='coordinate')return false;
     const value=getPath(order,field.key);
+    // Empty catalogue storage and unselected service metadata are not answers.
+    if(field.type==='serviceChoices')return Object.values(value||{}).some(choice=>choice?.requested===true||typeof choice?.details==='string'&&choice.details.trim().length>0);
     return typeof value==='string'?value.trim().length>0:isAnswered(value)&&value!==false;
   });
 }

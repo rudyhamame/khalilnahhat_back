@@ -1540,6 +1540,7 @@ require('./booking-signup').registerBookingSignup(app, { User, serializeUser, is
 require('./instagram-profile').registerInstagramProfile(app, { requireAdmin });
 require('./youtube-channel').registerYouTubeChannel(app, { requireAdmin });
 registerPayments(app, { requireAuth, requireAdmin, serialize: serializeServiceRequest });
+require('./booking-room').registerBookingRoom(app,{requireAuth,requireAdmin});
 require('./booking-negotiation').registerBookingNegotiation(app,{requireAuth,serialize:serializeServiceRequest});
 registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize: serializeServiceRequest });
 

@@ -240,6 +240,7 @@ const serviceRequestSchema = new mongoose.Schema(
   {
     externalId: { type: String, required: true, unique: true, trim: true },
     clientSubmissionId: { type: String, default: undefined, trim: true },
+    roomLayout: {type:mongoose.Schema.Types.Mixed,default:null},
     conversation: { type: new mongoose.Schema({draftId:String,messages:[{_id:false,id:String,role:String,content:String,mode:String,segmentId:String,fieldPath:String,section:String,face:String,createdAt:Date}]},{_id:false}),default:null },
     submissionHash: { type: String, default: undefined, select: false },
     userId: { type: mongoose.Schema.Types.ObjectId, required: true, ref: 'User', index: true },

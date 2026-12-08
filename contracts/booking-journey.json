@@ -50,7 +50,7 @@
       "clientNext": "review_quote",
       "adminNext": "wait_for_client",
       "meaning": "A quote is available and has an expiry.",
-      "whoActsNext": "Client accepts or requests changes."
+      "whoActsNext": "Client reviews and accepts or declines the quote."
     },
     "accepted": {
       "label": "Quote accepted",

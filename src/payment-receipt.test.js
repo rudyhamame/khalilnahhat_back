@@ -7,7 +7,7 @@ const booking=()=>({externalId:'receipt-test',requestNumber:'ECHO-RECEIPT',userI
 test('detailed receipts show current full-payment totals, ledger, event and escaped references',()=>{
  const request=booking(),html=paymentReceiptHtml(request,request.payments[0]);
  for(const text of ['ECHO-RECEIPT','Receipt ID','TRANSFER-final','Venue &amp; Hall','Payment history','Current booking totals','Paid in full','$1,130.00','Customer &lt;script&gt;'])assert.ok(html.includes(text),text);
- assert.match(html,/Remaining balance<\/dt><dd>\$0\.00/);assert.doesNotMatch(html,/TRANSFER-void|<script>/);
+ assert.match(html,/Remaining balance<\/dt><dd>\$0\.00/);assert.doesNotMatch(html,/TRANSFER-void|Customer <script>/);assert.equal((html.match(/<script>/g)||[]).length,1,'only the fixed print-fitting script is present');
  request.payments.push(payment('refund','refund',-10000));const refund=paymentReceiptHtml(request,request.payments.at(-1));assert.match(refund,/Refund receipt/);assert.match(refund,/Remaining balance<\/dt><dd>\$100\.00/);assert.doesNotMatch(refund,/Paid in full/);
 });
 test('receipt access remains owner/admin scoped, voided receipts are hidden and caching is disabled',async()=>{
@@ -16,4 +16,11 @@ test('receipt access remains owner/admin scoped, voided receipts are hidden and 
  const run=async(owner,id='final',admin=false)=>{const res={code:200,headers:{},status(n){this.code=n;return this;},json(value){this.body=value;return this;},set(k,v){this.headers[k]=v;return this;},type(){return this;},send(value){this.body=value;return this;}};await routes['/api/service-requests/:id/receipt/:paymentId']({params:{id:'receipt-test',paymentId:id},authUser:{_id:owner,isAdmin:admin}},res);return res;};
  assert.equal((await run('other')).code,404);assert.equal((await run('owner','void')).code,404);assert.equal((await run('admin','final',true)).code,200);
  const own=await run('owner');assert.equal(own.headers['Cache-Control'],'private, no-store');assert.match(own.body,/Paid in full/);
+});
+
+test('receipt prints event display names and custom titles instead of event IDs',()=>{
+ const request=booking();request.order={event:{type:'wedding'}};
+ assert.match(paymentReceiptHtml(request,request.payments[0]),/<h3>Event<\/h3><p>Wedding<\/p>/);
+ request.order.event={type:'other',title:'Winter Celebration'};
+ assert.match(paymentReceiptHtml(request,request.payments[0]),/<h3>Event<\/h3><p>Winter Celebration<\/p>/);
 });

@@ -442,20 +442,20 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     return res.json({ item: serialize(sr, false) });
   });
 
-  app.post('/api/service-requests/:id/request-changes', requireAuth, async (req, res) => {
-    const parsed = z.object({ message: z.string().trim().min(1).max(2000) }).safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: 'Describe the changes you need.' });
-    const sr = await find(req.params.id);
-    if (!own(req, sr)) return notFound(res);
-    if (isExpired(sr) || !journey.rule(sr.status).awaitingClient) return res.status(409).json({ message: 'Only an active quote can be changed.' });
-    sr.status = STATUS.CHANGES_REQUESTED;
-    sr.changeRequest = parsed.data.message; sr.changeRequestedAt = new Date();
-    try{await sr.save();}catch(error){if(error.name==='VersionError')return res.status(409).json({message:'The booking changed. Reload before continuing.'});throw error;}
-    void notify(sr,'booking-changes-requested',{message:sr.changeRequest}); void notify(sr,'booking-changes-requested-admin',{message:sr.changeRequest});
-    return res.json({ item: serialize(sr, false) });
+  // Declining a published quote remains a decision, separate from retired counteroffers.
+  app.post('/api/service-requests/:id/decline-offer',requireAuth,async(req,res)=>{
+    const sr=await find(req.params.id);
+    if(!own(req,sr))return notFound(res);
+    const rule=journey.rule(sr.status);
+    if(!rule.showsPrices||!rule.awaitingClient||isExpired(sr))return res.status(409).json({message:'There is no quote waiting for your decision.'});
+    if(sr.offerDeclinedAt)return res.json({item:serialize(sr,false)});
+    sr.offerDeclinedAt=new Date();
+    try{await sr.save();}catch(error){if(error.name==='VersionError')return res.status(409).json({message:'The booking changed. Reload and try again.'});throw error;}
+    return res.json({item:serialize(sr,false)});
   });
 
-  // Extend an active quote, or reactivate an expired one: new expiry = from now (expired) or from current expiry (active).
+  app.post('/api/service-requests/:id/request-changes',requireAuth,(_req,res)=>res.status(410).json({code:'NEGOTIATION_REMOVED',message:'Discuss changes with Echo before your quote. Price negotiation is no longer available.'}));
+
   app.post('/api/service-requests/:id/extend', requireAdmin, async (req, res) => {
     const parsed = z.object({ days: z.coerce.number().int().min(1).max(60).default(7) }).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: 'Days must be between 1 and 60.' });
@@ -465,7 +465,6 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
       return res.status(409).json({ message: 'Only a sent quote can be extended or reactivated.' });
     }
     try{require('./booking-availability').requireAvailability(sr);}catch(error){return res.status(error.status).json({message:error.message,code:error.code});}
-    if(sr.negotiation && !sr.negotiation.resolvedAt)return res.status(409).json({message:'Review the client offer and publish a revised quote before extending.'});
     const base = journey.rule(sr.status).expires && sr.expiresAt > new Date() ? sr.expiresAt.getTime() : Date.now();
     sr.expiresAt = new Date(base + parsed.data.days * DAY_MS);
     sr.status = STATUS.QUOTED;

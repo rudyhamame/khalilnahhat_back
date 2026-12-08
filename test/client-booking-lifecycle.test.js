@@ -35,9 +35,9 @@ test('expired quotes cannot be accepted or receive a deposit',async t=>{
  assert.equal((await f.post('accept')).status,409);assert.equal(f.request.status,'expired');
  f.request.status='accepted';assert.equal((await f.post('payments',deposit(30),'admin')).status,201);assert.equal(f.bookings.length,1);
 });
-test('change requests leave the quote unaccepted and block deposits',async t=>{
- const f=await fixture(t);assert.equal((await f.post('request-changes',{message:'Please adjust the hours.'})).status,200);
- assert.equal(f.request.status,'changes_requested');assert.equal((await f.post('accept')).status,409);
+test('retired change requests cannot alter the quote or bypass acceptance',async t=>{
+ const f=await fixture(t);assert.equal((await f.post('request-changes',{message:'Please adjust the hours.'})).status,410);
+ assert.equal(f.request.status,'quoted');
  assert.equal((await f.post('payments',deposit(30),'admin')).status,409);
 });
 test('a taken date prevents confirmation and payment recording',async t=>{

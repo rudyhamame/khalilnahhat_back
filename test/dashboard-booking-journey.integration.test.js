@@ -132,9 +132,9 @@ test('isolated real database: client and admin complete the dashboard booking jo
  current=await snapshot('quote published','quote_ready');assert.equal(current.total,113);
  await call(endpoint+'/accept',{method:'POST',token:other,body:{},status:404});
  const offer={quoteRevision:current.quoteRevision,negotiationRevision:current.negotiationRevision,message:'QA counteroffer',items:[{serviceId:'svc-dj',quantity:1,unitPrice:90}]};
- await call(endpoint+'/negotiation',{method:'POST',token:client,body:offer});
- current=await snapshot('client counteroffer','quote_ready');
- await call(endpoint+'/negotiation/reply',{method:'POST',token:admin,body:{message:'QA revised quote follows'}});
+ await call(endpoint+'/negotiation',{method:'POST',token:client,body:offer,status:410});
+ current=await snapshot('retired counteroffer rejected','quote_ready');
+ await call(endpoint+'/negotiation/reply',{method:'POST',token:admin,body:{message:'QA revised quote follows'},status:410});
  const previousRevision=current.quoteRevision;
  await call(endpoint+'/quote',{method:'PATCH',token:admin,body:{...quote(),negotiationRevision:current.negotiationRevision}});
  current=await snapshot('admin revised quote','quote_ready');

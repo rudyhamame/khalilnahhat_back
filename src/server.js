@@ -979,9 +979,8 @@ app.patch('/api/service-requests/:id/quote', requireAdmin, async (request, respo
   if(!journey.rule(serviceRequest.status).showsPrices&&!require('./booking-meeting').meetingCompleted(serviceRequest))return response.status(409).json({code:'MEETING_REQUIRED',message:'Confirm that the booking meeting is completed before sending the quote.'});
 
   if(parsed.data.quoteRevision!==undefined && parsed.data.quoteRevision!==(serviceRequest.quoteRevision||0))return response.status(409).json({message:'The quote changed. Reload before publishing.'});
-  if(serviceRequest.negotiation && !serviceRequest.negotiation.resolvedAt && parsed.data.negotiationRevision!==(serviceRequest.negotiationRevision||0))return response.status(409).json({message:'The client offer changed. Reload and review it before publishing.'});
   let selectedItems;
-  try{selectedItems=require('./booking-negotiation').quoteSelection(serviceRequest,parsed.data);}catch(error){return response.status(409).json({message:error.message});}
+  try{selectedItems=require('./booking-quote-selection').quoteSelection(serviceRequest,parsed.data);}catch(error){return response.status(409).json({message:error.message});}
   const quoteByServiceId = new Map(parsed.data.items.map((item) => [item.serviceId, item.unitPrice]));
   { const { withRentalPrice } = require('./quote-totals'); const priced = withRentalPrice(selectedItems, Object.fromEntries(quoteByServiceId)); if (quoteByServiceId.has('svc-rental')) quoteByServiceId.set('svc-rental', priced['svc-rental']); } // Equipment Rental = the sum of the equipment prices
   const hasEveryItem = selectedItems.every((item) => quoteByServiceId.has(item.serviceId));
@@ -998,7 +997,7 @@ app.patch('/api/service-requests/:id/quote', requireAdmin, async (request, respo
   if((discountType==='percent'&&discountValue>100)||(discountType==='amount'&&discountValue>subtotal))return response.status(400).json({message:'Discount cannot exceed 100% or the services subtotal.'});
   serviceRequest.discountType=discountType;serviceRequest.discountValue=discountValue;
   serviceRequest.items=selectedItems.map(item=>({serviceId:item.serviceId,name:item.name,category:item.category,quantity:item.quantity,unitPrice:quoteByServiceId.get(item.serviceId)}));
-  require('./booking-negotiation').syncOrderSelection(serviceRequest);
+  require('./booking-quote-selection').syncOrderSelection(serviceRequest);
   serviceRequest.items.forEach((item) => {
     item.unitPrice = quoteByServiceId.get(item.serviceId);
   });

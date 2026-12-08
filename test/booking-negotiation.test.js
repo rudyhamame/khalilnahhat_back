@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const express=require('express');
-const {registerBookingNegotiation,normalizeOffer,quoteSelection,syncOrderSelection}=require('../src/booking-negotiation');
+const {registerBookingNegotiation}=require('../src/booking-negotiation');
 const {registerQuoteLifecycle}=require('../src/quote-lifecycle');
 const {registerMeetings}=require('../src/meetings');
 const {ServiceRequest}=require('../src/models');
@@ -24,17 +24,18 @@ async function fixture(t){
  const offer=(overrides={})=>post('service-requests/r1/negotiation',{items:lines,quoteRevision:2,negotiationRevision:sr.negotiationRevision,message:'Drop DJ and add speakers',...overrides});
  return {sr,post,offer,set slotAvailable(value){slotAvailable=value;},get emails(){return emails;}};
 }
-test('offers snapshot additions, removals and prices without changing the official quote',async t=>{
- const f=await fixture(t);const result=await f.offer();assert.equal(result.status,200);assert.equal(f.sr.status,'changes_requested');assert.equal(f.sr.items[0].serviceId,'svc-dj');assert.equal(f.sr.items[0].unitPrice,100);assert.equal(f.sr.negotiation.items[0].name,'Speaker');assert.equal(f.sr.negotiation.quotedItems[0].unitPrice,100);assert.equal(f.sr.negotiation.items[0].unitPrice,45.50);
- const next=await f.offer({items:[{serviceId:'svc-dj',quantity:1,unitPrice:80}]});assert.equal(next.status,200);assert.equal(f.sr.negotiationRevision,2);assert.equal(f.sr.negotiationHistory.length,2);assert.equal(f.sr.negotiationHistory[0].items[0].serviceId,'speaker');
+test('all retired price-negotiation endpoints reject writes without changing the quote',async t=>{
+ const f=await fixture(t),before=JSON.stringify(f.sr);
+ for(const action of ['negotiation','negotiation/reply','negotiation/modify','negotiation/accept','negotiation/edit','negotiation/refuse','request-changes']){
+  const result=await f.post('service-requests/r1/'+action,{items:lines,message:'Change prices'});
+  assert.equal(result.status,410,action);assert.equal(result.body.code,'NEGOTIATION_REMOVED');
+ }
+ assert.equal(JSON.stringify(f.sr),before);
+ assert.equal((await f.post('service-requests/r1/negotiation',{},null)).status,401);
+ assert.equal((await f.post('service-requests/r1/decline-offer',{},'other')).status,404);
+ assert.equal((await f.post('service-requests/r1/decline-offer',{})).status,200);assert.ok(f.sr.offerDeclinedAt);
+ assert.equal((await f.post('service-requests/r1/accept',{quoteRevision:2})).status,200,'official quote acceptance remains available');
 });
-test('submitted bookings can change selections before their first quote',async t=>{const f=await fixture(t);f.sr.status='pending';f.sr.quotedAt=null;assert.equal((await f.offer()).status,200);assert.equal(f.sr.status,'pending');});
-test('ownership and authentication protect offers and accepted/closed requests cannot change',async t=>{const f=await fixture(t);const body={items:lines,quoteRevision:2,negotiationRevision:0};assert.equal((await f.post('service-requests/r1/negotiation',body,null)).status,401);assert.equal((await f.post('service-requests/r1/negotiation',body,'other')).status,404);for(const status of ['accepted','confirmed','cancelled','expired']){f.sr.status=status;assert.equal((await f.offer()).status,409);}});
-test('stale quote, stale offer, expired quote and concurrent persistence fail with conflict',async t=>{const f=await fixture(t);assert.equal((await f.offer({quoteRevision:1})).status,409);await f.offer();assert.equal((await f.offer({negotiationRevision:0})).status,409);f.sr.status='quoted';f.sr.expiresAt=new Date(0);assert.equal((await f.offer()).status,409);f.sr.expiresAt=new Date(Date.now()+86400000);f.sr.save=async()=>{throw Object.assign(new Error(),{name:'VersionError'});};assert.equal((await f.offer()).status,409);});
-test('unknown, repeated, below-minimum, empty, negative and fractional-quantity offers are rejected',async t=>{const f=await fixture(t);for(const items of [[],[{serviceId:'x',quantity:1,unitPrice:2}],[...lines,...lines],[{...lines[0],quantity:1}],[{...lines[0],unitPrice:-1}],[{...lines[0],unitPrice:1.005}],[{...lines[0],quantity:2.2}]])assert.equal((await f.offer({items})).status,400,JSON.stringify(items));assert.throws(()=>normalizeOffer([{serviceId:'svc-dj',quantity:2,unitPrice:2}],catalog),/quantity must be one/);});
-test('admin adopts only the exact open offer revision; publishing syncs order selections',async()=>{const sr={items:[{serviceId:'svc-dj',quantity:1}],negotiation:{revision:3,items:normalizeOffer(lines,catalog)},order:{services:['dj'],equipment:[],music:{djRequested:true,mcRequested:false}},event:{services:['dj']}};assert.throws(()=>quoteSelection(sr,{proposalRevision:2}),/changed/);sr.items=quoteSelection(sr,{proposalRevision:3});syncOrderSelection(sr);assert.deepEqual(sr.order.services,[]);assert.equal(sr.order.music.djRequested,false);assert.equal(sr.order.equipment[0].id,'speaker');sr.negotiation.resolvedAt=new Date();assert.throws(()=>quoteSelection(sr,{proposalRevision:3}),/reviewed/);});
-test('negotiation cannot accept an unofficial quote; active owned requests may schedule a meeting',async t=>{const f=await fixture(t);await f.offer();assert.equal((await f.post('service-requests/r1/accept',{})).status,409);const booking={bookingRequestId:'r1',callMethod:'phone',contactPhone:'4165551234'};assert.equal((await f.post('meetings/slot/book',booking)).status,404);f.sr.status='quoted';assert.equal((await f.post('service-requests/r1/accept',{quoteRevision:1})).status,409);assert.equal((await f.post('service-requests/r1/accept',{quoteRevision:2})).status,200);assert.equal((await f.post('meetings/slot/book',booking)).status,404);});
-test('client can decline during negotiation and gets a withdrawal confirmation email',async t=>{const f=await fixture(t);await f.offer();assert.equal((await f.post('service-requests/r1/decline',{})).status,200);assert.equal(f.sr.status,'cancelled');assert.equal(f.sr.declinedBy,'client');assert.equal(f.emails,1);assert.equal((await f.offer()).status,409);});
 test('service request writes use optimistic concurrency to prevent overwriting another decision',()=>assert.equal(ServiceRequest.schema.options.optimisticConcurrency,true));
 
 test('accepted booking schedules its selected call type and contact details',async t=>{const f=await fixture(t);await f.post('service-requests/r1/accept',{quoteRevision:2});f.slotAvailable=true;const result=await f.post('meetings/slot/book',{bookingRequestId:'r1',callMethod:'phone',contactPhone:'4165551234'});assert.equal(result.status,201);assert.equal(result.body.item.bookingRequestId,'r1');assert.equal(result.body.item.callMethod,'phone');assert.equal(result.body.item.contactPhone,'4165551234');});

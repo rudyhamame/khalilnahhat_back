@@ -1,7 +1,7 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const {pricingServiceOfferings,serviceQuoteLines,reconcileServiceLines}=require('./service-offerings');
 const {normalizeQuoteItems}=require('./quote-validation');
-const {quoteSelection,syncOrderSelection,normalizeOffer}=require('./booking-negotiation');
+const {quoteSelection,syncOrderSelection}=require('./booking-quote-selection');
 const {calculateBookingPrice,quotePricingSelections,suggestUnitPrices}=require('./pricing-engine');
 const core=require('./event-order');
 const services=[{id:'dj',kind:'service',name:'DJ'},{id:'rental',kind:'service',name:'Rental'},{id:'event-coordination',kind:'service',serviceType:'offering',name:'Event Coordination'},{id:'brand-new-service',kind:'service',serviceType:'offering',name:'New service'},{id:'sound',kind:'service',name:'Sound Systems'}];
@@ -28,9 +28,8 @@ test('old bookings recover missing requested service lines only in the working q
  request.items=request.items.filter(row=>row.serviceId!=='svc-event-coordination');syncOrderSelection(request);
  assert.equal(request.order.music.serviceChoices['event-coordination'].requested,false);assert.equal(request.order.music.serviceChoices['brand-new-service'].requested,true);
 });
-test('custom services survive repricing and can be negotiated like core services',()=>{
+test('custom services survive repricing independently of retired price proposals',()=>{
  const lines=serviceQuoteLines(order(),services).map(row=>({...row,unitPrice:100}));
  assert.equal(reconcileServiceLines(lines,order(),services)[1].unitPrice,100);
- const offer=normalizeOffer([{serviceId:'svc-event-coordination',quantity:1,unitPrice:75}],{items:lines,equipment:[]});
- assert.equal(offer[0].name,'Event Coordination');assert.equal(offer[0].unitPrice,75);
+ assert.throws(()=>quoteSelection({order:order(),items:lines},{proposalRevision:1}),/no longer available/);
 });

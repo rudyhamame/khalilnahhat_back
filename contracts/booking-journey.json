@@ -7,11 +7,10 @@
     "needsAdmin": "an administrator must act (counted as 'needs attention')",
     "repriceable": "an administrator may publish or republish a quote",
     "extendable": "an administrator may extend or reactivate the quote",
-    "awaitingClient": "a quote is out and the client must accept or ask for changes (reminders go out here)",
+    "awaitingClient": "a published quote awaits the client’s acceptance or decline",
     "canRecordDeposit": "manual payments are recorded by administrators only; the deposit confirms the booking",
     "isBooked": "a confirmed booking: its date is blocked, balance/refunds can be recorded, planning and the DJ set open",
-    "cancellable": "the booking may be cancelled (by an administrator, or by the client themselves) at any step before it is closed",
-    "canNegotiate": "client may propose prices or change services/equipment before acceptance or closure"
+    "cancellable": "the booking may be cancelled (by an administrator, or by the client themselves) at any step before it is closed"
   },
   "path": [
     "pending",
@@ -25,7 +24,6 @@
       "labelAr": "تم طلب عرض السعر",
       "step": 0,
       "facts": [
-        "canNegotiate",
         "cancellable",
         "holdsStock",
         "needsAdmin",
@@ -42,7 +40,6 @@
       "step": 1,
       "facts": [
         "awaitingClient",
-        "canNegotiate",
         "cancellable",
         "expires",
         "extendable",
@@ -50,7 +47,7 @@
         "repriceable",
         "showsPrices"
       ],
-      "clientNext": "accept_or_request_changes",
+      "clientNext": "review_quote",
       "adminNext": "wait_for_client",
       "meaning": "A quote is available and has an expiry.",
       "whoActsNext": "Client accepts or requests changes."
@@ -72,11 +69,10 @@
       "whoActsNext": "Administrator records the deposit."
     },
     "changes_requested": {
-      "label": "Negotiation in progress",
-      "labelAr": "التفاوض جارٍ",
+      "label": "Awaiting revised quote",
+      "labelAr": "بانتظار عرض سعر محدّث",
       "step": 1,
       "facts": [
-        "canNegotiate",
         "cancellable",
         "extendable",
         "holdsStock",
@@ -86,7 +82,7 @@
       ],
       "clientNext": "wait_for_revised_quote",
       "adminNext": "publish_revised_quote",
-      "meaning": "Client asked for quote changes.",
+      "meaning": "Legacy change request retained for history. The administrator can publish a revised quote; price negotiation is no longer offered.",
       "whoActsNext": "Administrator reviews and sends a revised quote."
     },
     "expired": {
@@ -247,12 +243,11 @@
     }
   },
   "branches": {
-    "_about": "Steps that happen beside the main path. `decisions` are parallel: after the quote is ready the client either accepts it or asks for the best offer (both can happen, in either order). `cancel` can happen after ANY step of the path; it is shown branching off the step where it happened.",
+    "_about": "Clients review a quote after discussing details with Echo. Acceptance is the decision branch; withdrawal can happen before deposit.",
     "decisions": {
       "after": "quote_ready",
       "stages": [
-        "quote_accepted",
-        "best_offer_requested"
+        "quote_accepted"
       ]
     },
     "cancel": {

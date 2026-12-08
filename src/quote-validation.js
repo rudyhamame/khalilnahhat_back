@@ -17,14 +17,15 @@ const eventSchema = z.object({
 });
 
 // Catalog rules are authoritative; never trust localStorage names or minimum quantities.
-function normalizeQuoteItems(items, catalog) {
+function normalizeQuoteItems(items, catalog, services=[]) {
   const seen = new Set();
   const normalized=items.map((i) => {
     if (seen.has(i.serviceId)) throw new Error('Each equipment or service can appear only once.');
     seen.add(i.serviceId);
     if (i.serviceId.startsWith('svc-')) {
-      if (!SERVICES.has(i.serviceId.slice(4)) && i.serviceId !== 'svc-general') throw new Error('Unknown service.');
-      return { ...i, ...(i.serviceId === 'svc-rental' ? { name: 'Equipment Rental' } : {}), quantity: 1, category: 'service' };
+      const service=services.find(row=>require('./service-offerings').isServiceOffering(row)&&row.id===i.serviceId.slice(4)&&row.isActive!==false);
+      if (!SERVICES.has(i.serviceId.slice(4)) && i.serviceId !== 'svc-general'&&!service) throw new Error('Unknown service.');
+      return { ...i, ...(service?{name:service.name}:{}), ...(i.serviceId === 'svc-rental' ? { name: 'Equipment Rental' } : {}), quantity: 1, category: 'service' };
     }
     const eq = catalog.find((e) => e.slug === i.serviceId && e.isActive);
     if (!eq) throw new Error('An equipment item is no longer available. Please refresh the catalog.');

@@ -39,12 +39,8 @@ async function loadContext() {
   const { Equipment } = require('./equipment'), setup = require('./setup-catalog');
   const [equipment, services, explicit, offers] = await Promise.all([Equipment.find().lean(), setup.list(true), PricingPolicy.find().lean(), PricingOffer.find().sort({ createdAt: 1 }).lean()]);
   const offerings = [];
-  // Echo sells three services: DJ Khalil Nahhat, MC hosting and equipment rental. Sound, lighting, LED walls and special effects are only equipment groups, so they are never priced as services.
-  for (const key of ['dj', 'mc']) {
-    const s = services.find((row) => row.kind === 'service' && row.id === key);
-    if (s) offerings.push({ id: `svc-${s.id}`, name: s.name, type: 'service', category: s.category || 'service', isActive: s.isActive !== false, stock: 1, components: [] }); // one performer per service: staff capacity 1
-  }
-  offerings.push({ id: 'svc-rental', name: 'Equipment Rental', type: 'service', category: 'service', isActive: true, stock: null, components: [] });
+  offerings.push(...require('./service-offerings').pricingServiceOfferings(services));
+  if(!offerings.some(row=>row.id==='svc-rental'))offerings.push({id:'svc-rental',name:'Equipment Rental',type:'service',category:'service',isActive:true,stock:null,components:[]});
   for (const e of equipment) {
     const group = services.find((row) => row.kind === 'service' && (row.id === e.serviceId || row.category === e.category));
     offerings.push({ id: e.slug, name: e.name, type: 'equipment', category: e.category, groupName: group?.name || '', brandModel: e.brandModel || '', isActive: e.isActive !== false, minQuantity: e.minQuantity || 1,

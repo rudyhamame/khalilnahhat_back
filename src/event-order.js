@@ -17,17 +17,17 @@ function sanitizeOrderPatch(patch,{order=core.createEventOrder(),now=new Date(),
   });
   return core.futureEventPatch(order,valid,{now}).patch;
 }
-function prepareSubmittedOrder(value,user,lines,catalog){
+function prepareSubmittedOrder(value,user,lines,catalog,services=[]){
   // Contact details always come from the signed-in account, never from the submitted draft.
   const order=core.applyAccountProfile(core.normalizeEventOrder(value),user);
   const errors=core.validateEventOrder(order,{submission:true});
   if(errors.length)throw Object.assign(new Error('Complete the required event details before submitting.'),{status:400,fields:errors});
   const legacy=eventSchema.safeParse(core.orderToLegacy(order));
   if(!legacy.success)throw Object.assign(new Error('Event details failed validation.'),{status:400});
-  const items=normalizeQuoteItems(lines,catalog);
+  const items=normalizeQuoteItems(lines,catalog,services);
   const equipment=items.filter(item=>!item.serviceId.startsWith('svc-')).map(item=>({id:item.serviceId,name:item.name,quantity:item.quantity}));
   const selectedServices=items.filter(item=>item.serviceId.startsWith('svc-')).map(item=>item.serviceId.slice(4)).filter(id=>id!=='general');
-  if(JSON.stringify([...selectedServices].sort())!==JSON.stringify(order.services.filter(id=>['dj','mc','rental'].includes(id)).sort())||JSON.stringify(equipment.map(item=>[item.id,item.quantity]).sort())!==JSON.stringify(order.equipment.map(item=>[item.id,item.quantity]).sort()))throw Object.assign(new Error('Order selections changed. Please review your equipment and services again.'),{status:400});
+  if(JSON.stringify([...selectedServices].sort())!==JSON.stringify(require('./service-offerings').selectedServiceIds(order).sort())||JSON.stringify(equipment.map(item=>[item.id,item.quantity]).sort())!==JSON.stringify(order.equipment.map(item=>[item.id,item.quantity]).sort()))throw Object.assign(new Error('Order selections changed. Please review your equipment and services again.'),{status:400});
   order.equipment=equipment;
   return {order,event:legacy.data,items};
 }

@@ -188,7 +188,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     if(!admin&&sr.depositSentAt&&!(sr.payments||[]).some(payment=>!payment.voided))return res.status(409).json({code:'DEPOSIT_LOCKED',message:'Wait for the team to verify the deposit before changing this booking.'});
     const revisionBefore=sr.quoteRevision||0;
     const availability = require('./booking-availability'), previous = availability.availabilityFor(sr);
-    const affectsAvailability = patches.some(({path})=>AFFECTS_AVAILABILITY(path)||path==='equipment'||path==='services'||path==='rental.requested'||SERVICE_CHOICES.has(path));
+    const affectsAvailability = patches.some(({path})=>AFFECTS_AVAILABILITY(path)||path==='equipment'||path==='services'||path==='rental.requested'||SERVICE_CHOICES.has(path)||Boolean(eventOrder.serviceChoiceField(path)&&path.endsWith('.requested')));
     const rentalDisabled=patches.some(patch=>patch.path==='rental.requested'&&patch.value!==true);
     const equipmentPatch=rentalDisabled?{path:'equipment',value:[]}:patches.find(patch=>patch.path==='equipment');
     const servicePatches=patches.filter(patch=>SERVICE_CHOICES.has(patch.path)||patch.path==='services'||patch.path==='rental.requested'||eventOrder.serviceChoiceField(patch.path)&&patch.path.endsWith('.requested'));
@@ -253,12 +253,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
       if (!reset) sr.quoteRevision = (sr.quoteRevision||0)+1;
     }
     if(servicePatches.length||equipmentItems){
-      sr.items=(sr.items||[]).filter(item=>!item.serviceId.startsWith('svc-')||['svc-dj','svc-mc','svc-rental','svc-general'].includes(item.serviceId)); // old equipment-group lines (svc-sound...) are not services
-      const ids=(rentalDisabled||equipmentItems||patches.some(patch=>patch.path==='services'||patch.path==='rental.requested'))?eventOrder.fields.find(field=>field.key==='services').options:[...SERVICE_CHOICES.values()];
-      for(const id of ids){const serviceId=`svc-${id}`;
-        if(!(next.services||[]).includes(id))sr.items=(sr.items||[]).filter(item=>item.serviceId!==serviceId);
-        else if(!(sr.items||[]).some(item=>item.serviceId===serviceId))sr.items=[...(sr.items||[]),{serviceId,name:eventOrder.optionName('services',id),category:'service',quantity:1,unitPrice:null}];
-      }
+      sr.items=require('./service-offerings').reconcileServiceLines(sr.items,next);
     }
     if(parsed.data.patches&&!reset&&!equipmentItems)sr.quoteRevision=(sr.quoteRevision||0)+1;
     sr.order = next; sr.event = legacy.data; sr.modifiedAt = new Date();
@@ -326,6 +321,7 @@ function registerQuoteLifecycle(app, { requireAuth, requireAdmin, serialize, Mod
     let adminUndo;
     if(admin){try{adminUndo=require('./booking-admin-undo').undoBookingStage(sr,'available',{resetBooking:true,acknowledgePayments:req.body?.acknowledgePayments===true});}catch(error){return res.status(error.status||409).json({message:error.message});}sr.adminUndoHistory=[...(sr.adminUndoHistory||[]),{...adminUndo.audit,stepKey:`modified-${index}`,stepAt:entry.at}];}
     history[index] = { ...(entry.toObject?entry.toObject():entry), undoneAt: new Date(), undoneByRole:admin?'admin':'client' };
+    sr.items=require('./service-offerings').reconcileServiceLines(sr.items,next);
     sr.order = next; sr.event = legacy.data; sr.modificationHistory = history; sr.modificationCount = Math.max(0, (sr.modificationCount || 1) - 1);
     sr.modifiedAt = history.some((item) => !item.undoneAt) ? new Date() : null; // everything undone: the booking is no longer "modified"
     try { await sr.save(); } catch (error) { if (error.name === 'VersionError') return res.status(409).json({ message: 'The booking changed. Reload before continuing.' }); throw error; }

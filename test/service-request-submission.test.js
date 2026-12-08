@@ -24,7 +24,7 @@ async function fixture(t,options={}) {
   },Equipment:{find:async()=>options.catalog||[]},
   vouchers:{reserve:async()=>{counters.reserve++;return {voucher:{code:'TEST'}};},release:async()=>{counters.release++;},snapshot:v=>v,record:async()=>{}},
   serializeServiceRequest:item=>({id:item.externalId,requestNumber:item.requestNumber,confirmationCode:item.confirmationCode,status:item.status,customerEmail:item.customerEmail}),
-  loadServiceCatalog:options.loadServiceCatalog,
+  loadServiceCatalog:options.loadServiceCatalog||(async()=>[]),
   loadConversation:options.loadConversation,
   sendBookingRequested:async()=>{counters.receipt++;return {sent:true};},
   sendServiceRequestNotification:async()=>{counters.notify++;if(options.failEmail)throw new Error('Mail unavailable');return {sent:true};},
@@ -135,11 +135,11 @@ test("cart bookings do not load or wait for a removed AI conversation",async t=>
 
 test('additional Echo offerings survive submission; unavailable services are rejected and retries remain idempotent',async t=>{
  const core=require('../src/event-order');let live=true;
- const f=await fixture(t,{loadServiceCatalog:async()=>[{id:'photo-booth',kind:'service',serviceType:'offering',isActive:live}]});
+ const f=await fixture(t,{loadServiceCatalog:async()=>[{id:'photo-booth',name:'Photo booth',kind:'service',serviceType:'offering',isActive:live}]});
  let order=core.createEventOrder();
- for(const [key,value] of Object.entries({'event.type':'wedding','event.date':'2099-10-12','event.startTime':'18:00','event.endTime':'01:00','event.guestCount':100,'event.venue.name':'Test Hall','event.venue.address':'1 Example Street','event.venue.city':'Toronto','event.venue.postalCode':'M1A 1A1','event.venue.setting':'indoor',services:['dj'],'music.additionalServices':['photo-booth']}))order=core.updateOrderField(order,key,value);
+ for(const [key,value] of Object.entries({'event.type':'wedding','event.date':'2099-10-12','event.startTime':'18:00','event.endTime':'01:00','event.guestCount':100,'event.venue.name':'Test Hall','event.venue.address':'1 Example Street','event.venue.city':'Toronto','event.venue.postalCode':'M1A 1A1','event.venue.setting':'indoor',services:['dj'],'music.serviceChoices':{'photo-booth':{requested:true}}}))order=core.updateOrderField(order,key,value);
  const body={...payload(),order};
- const first=await f.post(body);assert.equal(first.status,201,JSON.stringify(first.body));assert.deepEqual(f.saved[0].order.music.additionalServices,['photo-booth']);
+ const first=await f.post(body);assert.equal(first.status,201,JSON.stringify(first.body));assert.equal(f.saved[0].order.music.serviceChoices['photo-booth'].requested,true);assert.ok(f.saved[0].items.some(row=>row.serviceId==='svc-photo-booth'));
  live=false;assert.equal((await f.post(body)).status,200,'Retry returns the original booking even after a service is unpublished');
  const unavailable=await f.post({...body,clientSubmissionId:'e76f198c-ac91-49f8-b3b8-2cc831cd7f02'});assert.equal(unavailable.status,400);assert.match(unavailable.body.message,/no longer published/);
  assert.equal(f.saved.length,1);
@@ -147,12 +147,12 @@ test('additional Echo offerings survive submission; unavailable services are rej
 
 test('required additional services follow tree availability and do not block bookings when all offerings are hidden',async t=>{
  const core=require('../src/event-order');let live=false;
- const f=await fixture(t,{loadServiceCatalog:async()=>[{id:'photo-booth',kind:'service',serviceType:'offering',isActive:live}]});
+ const f=await fixture(t,{loadServiceCatalog:async()=>[{id:'photo-booth',name:'Photo booth',kind:'service',serviceType:'offering',isActive:live}]});
  let order=core.createEventOrder();
  for(const [key,value] of Object.entries({'event.type':'wedding','event.date':'2099-10-12','event.startTime':'18:00','event.endTime':'01:00','event.guestCount':100,'event.venue.name':'Test Hall','event.venue.address':'1 Example Street','event.venue.city':'Toronto','event.venue.postalCode':'M1A 1A1','event.venue.setting':'indoor',services:['dj']}))order=core.updateOrderField(order,key,value);
  try{
-  core.applyBookingRules({'music.additionalServices':{required:true}});
+  core.registerServiceChoiceFields([{id:'photo-booth',name:'Photo booth',kind:'service',serviceType:'offering',isActive:true}]);core.applyBookingRules({'music.serviceChoices.photo-booth.requested':{required:true}});
   const hidden=await f.post({...payload(),order});assert.equal(hidden.status,201,JSON.stringify(hidden.body));
-  live=true;const required=await f.post({...payload(),order,clientSubmissionId:'e76f198c-ac91-49f8-b3b8-2cc831cd7f03'});assert.equal(required.status,400);assert.ok(required.body.fields.includes('music.additionalServices'));
+  live=true;const required=await f.post({...payload(),order,clientSubmissionId:'e76f198c-ac91-49f8-b3b8-2cc831cd7f03'});assert.equal(required.status,400);assert.ok(required.body.fields.includes('music.serviceChoices.photo-booth.requested'));
  }finally{core.applyBookingRules({});}
 });

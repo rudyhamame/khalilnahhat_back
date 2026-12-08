@@ -13,7 +13,7 @@ const proposalSchema=z.object({
 async function loadNegotiationCatalog(){
  const [services,equipment,prices]=await Promise.all([require('./setup-catalog').list(),Equipment.find({isActive:true}).lean(),ServicePrice.find({isActive:true}).lean()]);
  const priceMap=new Map(prices.map(row=>[row.serviceId,row]));
- const items=services.filter(row=>row.kind==='service'&&['dj','mc'].includes(row.id)).map(row=>({serviceId:`svc-${row.id}`,name:row.name,category:'service',minQuantity:1,unitPrice:priceMap.has(row.priceId)?Number(priceMap.get(row.priceId).amountCents)/100:null}));
+ const items=services.filter(row=>require('./service-offerings').isServiceOffering(row)).map(row=>({serviceId:`svc-${row.id}`,name:row.name,category:'service',minQuantity:1,unitPrice:priceMap.has(row.priceId)?Number(priceMap.get(row.priceId).amountCents)/100:null}));
 if(!items.some(row=>row.serviceId==='svc-rental'))items.push({serviceId:'svc-rental',name:'Equipment rental',category:'service',minQuantity:1,unitPrice:priceMap.has('service-rental')?Number(priceMap.get('service-rental').amountCents)/100:null});
  items.push(...equipment.map(row=>({serviceId:row.slug,name:row.name,category:row.category,minQuantity:row.minQuantity||1,unitPrice:priceMap.has(row.slug)?Number(priceMap.get(row.slug).amountCents)/100:Number.isFinite(row.priceCents)?row.priceCents/100:null})));
  return {items,equipment};
@@ -171,14 +171,18 @@ function registerBookingNegotiation(app,{requireAuth,Model=ServiceRequest,serial
 }
 // An admin may adopt the proposed selection and adjust its prices before publishing a new quote.
 function quoteSelection(sr,{proposalRevision}){
- if(proposalRevision===undefined)return sr.items;
+ if(proposalRevision===undefined)return sr.order?require('./service-offerings').reconcileServiceLines(sr.items,sr.order):sr.items;
  if(!sr.negotiation||sr.negotiation.resolvedAt||sr.negotiation.revision!==proposalRevision)throw new Error('This offer changed or has already been reviewed. Reload the booking.');
  return sr.negotiation.items;
 }
 function syncOrderSelection(sr){
  if(!sr.order)return;
  const order=structuredClone(sr.order);
- order.services=sr.items.filter(item=>item.serviceId.startsWith('svc-')).map(item=>item.serviceId.slice(4)).filter(id=>id!=='general');
+ const selected=sr.items.filter(item=>item.serviceId.startsWith('svc-')).map(item=>item.serviceId.slice(4)).filter(id=>id!=='general');
+ order.services=selected.filter(id=>['dj','mc','rental'].includes(id));
+ order.music={...order.music,serviceChoices:structuredClone(order.music?.serviceChoices||{})};
+ for(const id of new Set([...Object.keys(order.music.serviceChoices),...selected.filter(id=>!['dj','mc','rental'].includes(id))]))order.music.serviceChoices[id]={...order.music.serviceChoices[id],requested:selected.includes(id)};
+ order.rental={...order.rental,requested:selected.includes('rental')};
  order.equipment=sr.items.filter(item=>!item.serviceId.startsWith('svc-')).map(item=>({id:item.serviceId,name:item.name,quantity:item.quantity}));
  order.music={...order.music,djRequested:order.services.includes('dj'),mcRequested:order.services.includes('mc')};
  sr.order=order;

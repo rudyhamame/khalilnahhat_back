@@ -52,15 +52,16 @@ function registerServiceRequestSubmission(app, { requireAuth, ServiceRequest, Eq
       const existing = await findExistingSubmission();
       if (existing) return sendReplay(existing);
     }
+    let serviceCatalog=[];
     const selectedServices=eventOrder.selectedServiceOfferings(parsed.data.order);
     if(parsed.data.order){
-      try{const live=(await loadServiceCatalog()).filter(row=>row.kind==='service'&&row.serviceType==='offering'&&row.isActive!==false&&!['dj','mc','rental'].includes(row.id));
+      try{serviceCatalog=await loadServiceCatalog();const live=serviceCatalog.filter(row=>row.kind==='service'&&row.serviceType==='offering'&&row.isActive!==false&&!['dj','mc','rental'].includes(row.id));
         eventOrder.registerServiceChoiceFields(live);
         if(selectedServices.some(id=>!live.some(row=>row.id===id)))return response.status(400).json({message:'A selected service is no longer published. Review your service selections before submitting.'});
       }catch{return response.status(503).json({message:'Services are temporarily unavailable. Please retry.'});}
     }
     if (parsed.data.order) {
-      try { Object.assign(parsed.data,eventOrder.prepareSubmittedOrder(parsed.data.order,request.authUser,parsed.data.items,await Equipment.find({isActive:true}))); }
+      try { const known=new Set(parsed.data.items.map(item=>item.serviceId));parsed.data.items.push(...require('./service-offerings').serviceQuoteLines(parsed.data.order,serviceCatalog).filter(item=>!['svc-dj','svc-mc','svc-rental'].includes(item.serviceId)&&!known.has(item.serviceId)));Object.assign(parsed.data,eventOrder.prepareSubmittedOrder(parsed.data.order,request.authUser,parsed.data.items,await Equipment.find({isActive:true}),serviceCatalog)); }
       catch(error){return response.status(400).json({message:error.message,fields:error.fields});}
     } else if(parsed.data.event){
       try {parsed.data.items=normalizeQuoteItems(parsed.data.items,await Equipment.find({isActive:true}));}

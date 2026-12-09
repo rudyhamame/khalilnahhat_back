@@ -8,6 +8,7 @@ const layoutSchema=z.object({
  plan:z.object({room:z.object({auto:z.boolean(),width:z.number().min(8).max(200),depth:z.number().min(8).max(200)}).strict(),columns:z.number().int().min(0).max(40).nullable(),tables:z.number().int().min(0).max(500).nullable()}).strict(),
  extras:z.object({cake:z.boolean(),sweetheart:z.boolean()}).strict(),
 }).strict();
+const roomCountsSchema=z.object({revision:z.number().int().min(0),columns:z.number().int().min(0).max(40).nullable(),tables:z.number().int().min(0).max(500).nullable()}).strict();
 
 function registerBookingRoom(app,{requireAuth,requireAdmin,Model=ServiceRequest}){
  app.get('/api/service-requests/:id/room',requireAuth,async(req,res)=>{
@@ -23,6 +24,18 @@ function registerBookingRoom(app,{requireAuth,requireAdmin,Model=ServiceRequest}
   if(!booking)return res.status(404).json({message:'Booking room not found.'});
   const {revision,...data}=parsed.data;
   const layout={...data,revision:revision+1,updatedAt:new Date(),updatedBy:String(req.authUser._id)};
+  const condition={externalId:req.params.id,...(revision===0?{$or:[{'roomLayout.revision':0},{roomLayout:null}]}:{'roomLayout.revision':revision})};
+  const saved=await Model.findOneAndUpdate(condition,{$set:{roomLayout:layout}},{new:true,runValidators:true});
+  if(!saved)return res.status(409).json({message:'This room was updated elsewhere. Reopen the room before saving again.'});
+  return res.json({layout:saved.roomLayout});
+ });
+ app.patch('/api/service-requests/:id/room',requireAuth,async(req,res)=>{
+  const parsed=roomCountsSchema.safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({message:'Table and column counts failed validation.'});
+  const booking=await Model.findOne({externalId:req.params.id});
+  if(!booking||(!req.authUser.isAdmin&&String(booking.userId)!==String(req.authUser._id)))return res.status(404).json({message:'Booking room not found.'});
+  const {revision,columns,tables}=parsed.data,previous=booking.roomLayout||{};
+  const layout={...previous,positions:previous.positions||{},extras:previous.extras||{cake:false,sweetheart:false},plan:{...previous.plan,room:previous.plan?.room||{auto:true,width:14,depth:12},columns,tables},revision:revision+1,updatedAt:new Date(),updatedBy:String(req.authUser._id)};
   const condition={externalId:req.params.id,...(revision===0?{$or:[{'roomLayout.revision':0},{roomLayout:null}]}:{'roomLayout.revision':revision})};
   const saved=await Model.findOneAndUpdate(condition,{$set:{roomLayout:layout}},{new:true,runValidators:true});
   if(!saved)return res.status(409).json({message:'This room was updated elsewhere. Reopen the room before saving again.'});
